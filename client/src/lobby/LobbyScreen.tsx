@@ -6,18 +6,19 @@
  */
 
 import { useState } from "react";
-import type { Connection, ConnectionState } from "../network/connection.ts";
+import type { Connection } from "../network/connection.ts";
+import { useGameStore } from "../stores/gameStore.ts";
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
 interface LobbyScreenProps {
   readonly connection: Connection;
-  readonly connectionState: ConnectionState;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function LobbyScreen({ connection, connectionState }: LobbyScreenProps) {
+export function LobbyScreen({ connection }: LobbyScreenProps) {
+  const connectionState = useGameStore((s) => s.connectionState);
   const [username, setUsername] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [error, setError] = useState<string | null>(null);

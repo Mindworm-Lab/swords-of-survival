@@ -4,6 +4,7 @@
   "width": 20,
   "height": 15,
   "description": "A dimly lit stone hall where adventurers gather before venturing into the depths.",
+  "spaceType": "spoke",
   "tiles": [
     ["#","#","#","#","#","#","#","#","#","#","#","#","#","#","#","#","#","#","#","#"],
     ["#",".",".",".",".","#",".",".",".",".",".",".",".",".","#",".",".",".",".","#"],

@@ -80,6 +80,19 @@
           "additionalProperties": false
         }
       }
+    },
+    {
+      "properties": {
+        "type": { "const": "space_transition" },
+        "payload": {
+          "type": "object",
+          "required": ["targetSpaceId"],
+          "properties": {
+            "targetSpaceId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      }
     }
   ],
   "definitions": {

@@ -90,6 +90,19 @@ export interface SessionInfo {
   readonly playerCount: number;
   readonly maxPlayers: number;
   readonly roomId: string;
+  /** The connecting player's assigned ID. */
+  readonly playerId: string;
+}
+
+// ─── Space Model ─────────────────────────────────────────────────────────────
+
+/** Space types in the hub-and-spoke model. */
+export type SpaceType = "hub" | "spoke";
+
+/** Summary information about a space. */
+export interface SpaceInfo {
+  readonly spaceId: string;
+  readonly spaceType: SpaceType;
 }
 
 // ─── Client → Server Messages ────────────────────────────────────────────────
@@ -104,7 +117,8 @@ export type ClientMessage =
   | ClientActionMessage
   | ClientCreateSessionMessage
   | ClientLeaveMessage
-  | ClientPingMessage;
+  | ClientPingMessage
+  | ClientSpaceTransitionMessage;
 
 export interface ClientJoinMessage {
   readonly type: "join";
@@ -147,6 +161,13 @@ export interface ClientPingMessage {
   readonly payload: Record<string, never>;
 }
 
+export interface ClientSpaceTransitionMessage {
+  readonly type: "space_transition";
+  readonly payload: {
+    readonly targetSpaceId: string;
+  };
+}
+
 // ─── Server → Client Messages ────────────────────────────────────────────────
 
 /**
@@ -160,7 +181,10 @@ export type ServerMessage =
   | ServerSessionCreatedMessage
   | ServerSessionJoinedMessage
   | ServerErrorMessage
-  | ServerPongMessage;
+  | ServerPongMessage
+  | ServerMoveResultMessage
+  | ServerSpaceEnteredMessage
+  | ServerSpaceLeftMessage;
 
 export interface ServerStateUpdateMessage {
   readonly type: "state_update";
@@ -206,6 +230,40 @@ export interface ServerPongMessage {
   readonly payload: Record<string, never>;
 }
 
+/** Immediate feedback for a move attempt — sent before state_update broadcast. */
+export interface ServerMoveResultMessage {
+  readonly type: "move_result";
+  readonly payload: {
+    /** Whether the move was accepted. */
+    readonly accepted: boolean;
+    /** Confirmed position (new if accepted, unchanged if rejected). */
+    readonly position: Position;
+    /** The direction that was attempted. */
+    readonly direction: Direction;
+    /** Present when accepted is false — explains why the move was rejected. */
+    readonly reason?: string | undefined;
+  };
+}
+
+/** Notification that a player entered a space. */
+export interface ServerSpaceEnteredMessage {
+  readonly type: "space_entered";
+  readonly payload: {
+    readonly spaceId: string;
+    readonly spaceType: SpaceType;
+    readonly playerId: string;
+  };
+}
+
+/** Notification that a player left a space. */
+export interface ServerSpaceLeftMessage {
+  readonly type: "space_left";
+  readonly payload: {
+    readonly spaceId: string;
+    readonly playerId: string;
+  };
+}
+
 // ─── Type Guards ─────────────────────────────────────────────────────────────
 
 /** All valid client message type tags. */
@@ -216,6 +274,7 @@ export const CLIENT_MESSAGE_TYPES = [
   "create_session",
   "leave",
   "ping",
+  "space_transition",
 ] as const;
 
 /** All valid server message type tags. */
@@ -227,6 +286,9 @@ export const SERVER_MESSAGE_TYPES = [
   "session_joined",
   "error",
   "pong",
+  "move_result",
+  "space_entered",
+  "space_left",
 ] as const;
 
 /** All valid directions. */
@@ -234,6 +296,9 @@ export const DIRECTIONS = ["up", "down", "left", "right"] as const;
 
 /** All valid tile types. */
 export const TILE_TYPES = ["wall", "floor", "door", "water", "lava"] as const;
+
+/** All valid space types. */
+export const SPACE_TYPES = ["hub", "spoke"] as const;
 
 /**
  * Type guard: checks if a value is a valid ClientMessage.

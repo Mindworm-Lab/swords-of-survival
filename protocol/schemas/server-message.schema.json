@@ -81,6 +81,51 @@
           "additionalProperties": false
         }
       }
+    },
+    {
+      "properties": {
+        "type": { "const": "move_result" },
+        "payload": {
+          "type": "object",
+          "required": ["accepted", "position", "direction"],
+          "additionalProperties": false,
+          "properties": {
+            "accepted": { "type": "boolean", "description": "Whether the move was accepted." },
+            "position": { "$ref": "game-state.schema.json#/definitions/Position" },
+            "direction": { "$ref": "game-state.schema.json#/definitions/Direction" },
+            "reason": { "type": "string", "description": "Present when accepted is false." }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "space_entered" },
+        "payload": {
+          "type": "object",
+          "required": ["spaceId", "spaceType", "playerId"],
+          "additionalProperties": false,
+          "properties": {
+            "spaceId": { "type": "string" },
+            "spaceType": { "$ref": "game-state.schema.json#/definitions/SpaceType" },
+            "playerId": { "type": "string" }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "space_left" },
+        "payload": {
+          "type": "object",
+          "required": ["spaceId", "playerId"],
+          "additionalProperties": false,
+          "properties": {
+            "spaceId": { "type": "string" },
+            "playerId": { "type": "string" }
+          }
+        }
+      }
     }
   ]
 }

@@ -120,14 +120,25 @@
     },
     "SessionInfo": {
       "type": "object",
-      "required": ["sessionId", "playerCount", "maxPlayers", "roomId"],
+      "required": ["sessionId", "playerCount", "maxPlayers", "roomId", "playerId"],
       "additionalProperties": false,
       "properties": {
         "sessionId": { "type": "string" },
         "playerCount": { "type": "integer", "minimum": 0 },
         "maxPlayers": { "type": "integer", "minimum": 1 },
-        "roomId": { "type": "string" }
+        "roomId": { "type": "string" },
+        "playerId": { "type": "string", "description": "The connecting player's assigned ID." }
       }
+    },
+    "Direction": {
+      "type": "string",
+      "enum": ["up", "down", "left", "right"],
+      "description": "Cardinal movement directions on the tile grid."
+    },
+    "SpaceType": {
+      "type": "string",
+      "enum": ["hub", "spoke"],
+      "description": "Space types in the hub-and-spoke model."
     }
   }
 }

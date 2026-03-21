@@ -18,6 +18,9 @@ pub struct RoomDefinition {
     pub height: u32,
     #[allow(dead_code)]
     pub description: Option<String>,
+    /// Space type: "hub" or "spoke". Defaults to "spoke" when absent.
+    #[allow(dead_code)]
+    pub space_type: Option<String>,
     /// 2D grid of single-char tile codes. tiles[y][x].
     pub tiles: Vec<Vec<String>>,
     pub spawn_points: Vec<Position>,
@@ -51,6 +54,22 @@ pub fn load_room_by_id(room_id: &str) -> Result<RoomDefinition, ContentError> {
     let dir = content_dir();
     let path = dir.join("rooms").join(format!("{room_id}.json"));
     load_room_definition(&path)
+}
+
+/// Load the hub room definition ("hub_town").
+///
+/// Falls back to the provided default room if `hub_town.json` cannot be loaded.
+#[allow(dead_code)]
+pub fn load_hub_room(fallback: &RoomDefinition) -> RoomDefinition {
+    load_room_by_id("hub_town").unwrap_or_else(|_| fallback.clone())
+}
+
+/// Return the resolved space type for a room definition.
+///
+/// Returns the `space_type` field if present, otherwise defaults to `"spoke"`.
+#[allow(dead_code)]
+pub fn resolved_space_type(def: &RoomDefinition) -> &str {
+    def.space_type.as_deref().unwrap_or("spoke")
 }
 
 /// Convert a single-char tile code to a resolved Tile.
@@ -217,6 +236,7 @@ mod tests {
             width: 3,
             height: 2,
             description: None,
+            space_type: None,
             tiles: vec![
                 vec!["#".to_string(), ".".to_string(), "#".to_string()],
                 vec!["#".to_string(), "+".to_string(), "#".to_string()],
@@ -232,6 +252,54 @@ mod tests {
         assert_eq!(room.tiles[0].len(), 3);
         assert_eq!(room.tiles[0][1].tile_type, TileType::Floor);
         assert_eq!(room.tiles[1][1].tile_type, TileType::Door);
+    }
+
+    #[test]
+    fn test_resolved_space_type_default() {
+        let def = RoomDefinition {
+            id: "test".to_string(),
+            name: "Test".to_string(),
+            width: 1,
+            height: 1,
+            description: None,
+            space_type: None,
+            tiles: vec![vec![".".to_string()]],
+            spawn_points: vec![Position { x: 0, y: 0 }],
+            entities: vec![],
+        };
+        assert_eq!(resolved_space_type(&def), "spoke");
+    }
+
+    #[test]
+    fn test_resolved_space_type_hub() {
+        let def = RoomDefinition {
+            id: "hub".to_string(),
+            name: "Hub".to_string(),
+            width: 1,
+            height: 1,
+            description: None,
+            space_type: Some("hub".to_string()),
+            tiles: vec![vec![".".to_string()]],
+            spawn_points: vec![Position { x: 0, y: 0 }],
+            entities: vec![],
+        };
+        assert_eq!(resolved_space_type(&def), "hub");
+    }
+
+    #[test]
+    fn test_resolved_space_type_spoke_explicit() {
+        let def = RoomDefinition {
+            id: "spoke".to_string(),
+            name: "Spoke".to_string(),
+            width: 1,
+            height: 1,
+            description: None,
+            space_type: Some("spoke".to_string()),
+            tiles: vec![vec![".".to_string()]],
+            spawn_points: vec![Position { x: 0, y: 0 }],
+            entities: vec![],
+        };
+        assert_eq!(resolved_space_type(&def), "spoke");
     }
 
     #[test]

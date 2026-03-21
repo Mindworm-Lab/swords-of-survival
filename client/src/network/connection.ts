@@ -7,7 +7,7 @@
  */
 
 import type { ClientMessage, ServerMessage } from "@swords-of-survival/protocol";
-import { isServerMessage } from "@swords-of-survival/protocol";
+import { parseServerMessage } from "../validation/schemas.ts";
 
 // ─── Connection State ────────────────────────────────────────────────────────
 
@@ -163,14 +163,14 @@ export function createConnection(
 
     socket.onmessage = (event: MessageEvent<string>) => {
       try {
-        const parsed: unknown = JSON.parse(event.data);
-        if (isServerMessage(parsed)) {
+        const raw: unknown = JSON.parse(event.data);
+        const validated: ServerMessage | null = parseServerMessage(raw);
+        if (validated !== null) {
           for (const handler of messageHandlers) {
-            handler(parsed);
+            handler(validated);
           }
-        } else {
-          console.warn("[Connection] Received unknown message shape:", parsed);
         }
+        // parseServerMessage already logs a warning on invalid messages
       } catch (err) {
         console.error("[Connection] Failed to parse message:", err);
       }

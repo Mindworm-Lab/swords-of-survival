@@ -7,10 +7,17 @@
 /// The server loads game content from ../content/ (configurable via CONTENT_DIR).
 /// All game state mutations happen server-side. Clients send input intents via
 /// WebSocket and receive state updates.
+///
+/// Architecture: Hub-and-spoke space model. A persistent hub space is created on
+/// startup. Players connect, get assigned an identity, and can create/join spoke
+/// spaces (game sessions) or transition between spaces.
 mod content;
 mod game;
+mod party;
+mod player;
 mod protocol;
 mod session;
+mod space;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,6 +27,7 @@ use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
 use log::{error, info, warn};
 use uuid::Uuid;
 
+use crate::player::PlayerRegistry;
 use crate::protocol::{
     error_codes, ClientMessage, EmptyPayload, ErrorPayload, ServerMessage,
 };
@@ -31,8 +39,10 @@ use crate::session::{PlayerConnection, SessionManager};
 /// per-session locks or actor-based concurrency.
 pub struct AppState {
     session_manager: SessionManager,
-    /// Connected players keyed by player ID.
+    /// Connected players keyed by player ID (legacy tracking).
     connections: HashMap<String, PlayerConnection>,
+    /// Player identity registry.
+    player_registry: PlayerRegistry,
 }
 
 /// Health check endpoint: GET /api/health
@@ -64,6 +74,7 @@ async fn ws_handler(
                 session_id: None,
             },
         );
+        state.player_registry.register(player_id.clone());
     }
 
     let data_clone = data.clone();
@@ -158,6 +169,9 @@ fn handle_text_message(
             if let Some(conn) = state.connections.get_mut(player_id) {
                 conn.username = payload.username.clone();
             }
+            state
+                .player_registry
+                .set_username(player_id, payload.username.clone());
 
             let resp = state.session_manager.create_session(
                 player_id,
@@ -170,6 +184,10 @@ fn handle_text_message(
                 if let Some(conn) = state.connections.get_mut(player_id) {
                     conn.session_id = Some(info.session_id.clone());
                 }
+                if let Some(identity) = state.player_registry.get_mut(player_id) {
+                    identity.session_id = Some(info.session_id.clone());
+                    identity.current_space_id = Some(info.session_id.clone());
+                }
             }
 
             resp.to_sender
@@ -179,6 +197,9 @@ fn handle_text_message(
             if let Some(conn) = state.connections.get_mut(player_id) {
                 conn.username = payload.username.clone();
             }
+            state
+                .player_registry
+                .set_username(player_id, payload.username.clone());
 
             if let Some(session_id) = &payload.session_id {
                 let resp = state.session_manager.join_session(
@@ -191,6 +212,10 @@ fn handle_text_message(
                 if let Some(ServerMessage::SessionJoined(ref info)) = resp.to_sender.first() {
                     if let Some(conn) = state.connections.get_mut(player_id) {
                         conn.session_id = Some(info.session_id.clone());
+                    }
+                    if let Some(identity) = state.player_registry.get_mut(player_id) {
+                        identity.session_id = Some(info.session_id.clone());
+                        identity.current_space_id = Some(info.session_id.clone());
                     }
                 }
 
@@ -211,6 +236,10 @@ fn handle_text_message(
                 if let Some(ServerMessage::SessionCreated(ref info)) = resp.to_sender.first() {
                     if let Some(conn) = state.connections.get_mut(player_id) {
                         conn.session_id = Some(info.session_id.clone());
+                    }
+                    if let Some(identity) = state.player_registry.get_mut(player_id) {
+                        identity.session_id = Some(info.session_id.clone());
+                        identity.current_space_id = Some(info.session_id.clone());
                     }
                 }
 
@@ -291,6 +320,10 @@ fn handle_text_message(
                     if let Some(conn) = state.connections.get_mut(player_id) {
                         conn.session_id = None;
                     }
+                    if let Some(identity) = state.player_registry.get_mut(player_id) {
+                        identity.session_id = None;
+                        identity.current_space_id = None;
+                    }
 
                     for (target_id, msg) in &resp.to_others {
                         info!("Would notify {target_id}: {msg:?}");
@@ -310,6 +343,56 @@ fn handle_text_message(
         ClientMessage::Ping(_) => {
             vec![ServerMessage::Pong(EmptyPayload {})]
         }
+
+        ClientMessage::SpaceTransition(payload) => {
+            let current_space = state
+                .player_registry
+                .get(player_id)
+                .and_then(|p| p.current_space_id.clone());
+
+            match current_space {
+                Some(from_space_id) => {
+                    let username = state
+                        .player_registry
+                        .get(player_id)
+                        .map(|p| p.username.clone())
+                        .unwrap_or_default();
+
+                    let resp = state.session_manager.handle_space_transition(
+                        player_id,
+                        &username,
+                        &from_space_id,
+                        &payload.target_space_id,
+                    );
+
+                    // Update player's current space tracking
+                    if resp.to_sender.iter().any(|m| matches!(m, ServerMessage::SpaceEntered(_))) {
+                        if let Some(identity) = state.player_registry.get_mut(player_id) {
+                            identity.current_space_id =
+                                Some(payload.target_space_id.clone());
+                            // Update session_id if transitioning to a spoke
+                            identity.session_id =
+                                Some(payload.target_space_id.clone());
+                        }
+                        if let Some(conn) = state.connections.get_mut(player_id) {
+                            conn.session_id = Some(payload.target_space_id);
+                        }
+                    }
+
+                    for (target_id, msg) in &resp.to_others {
+                        info!("Would notify {target_id}: {msg:?}");
+                    }
+
+                    resp.to_sender
+                }
+                None => {
+                    vec![ServerMessage::Error(ErrorPayload {
+                        code: error_codes::NOT_IN_SESSION.to_string(),
+                        message: "Not currently in a space".to_string(),
+                    })]
+                }
+            }
+        }
     }
 }
 
@@ -323,6 +406,7 @@ fn handle_disconnect(data: &web::Data<Mutex<AppState>>, player_id: &str) {
         }
     };
 
+    // Clean up from space/session
     let conn = state.connections.remove(player_id);
     if let Some(conn) = conn {
         if let Some(session_id) = &conn.session_id {
@@ -336,6 +420,9 @@ fn handle_disconnect(data: &web::Data<Mutex<AppState>>, player_id: &str) {
             }
         }
     }
+
+    // Deregister player identity
+    state.player_registry.deregister(player_id);
 }
 
 /// Build the actix-web App (used by both main and tests).
@@ -384,9 +471,16 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
+    let session_manager = SessionManager::new(default_room);
+    info!(
+        "Hub space created: id={}",
+        session_manager.hub_space_id()
+    );
+
     let app_state = web::Data::new(Mutex::new(AppState {
-        session_manager: SessionManager::new(default_room),
+        session_manager,
         connections: HashMap::new(),
+        player_registry: PlayerRegistry::new(),
     }));
 
     let bind_addr = "127.0.0.1:8080";
@@ -410,6 +504,7 @@ mod tests {
             width: 5,
             height: 3,
             description: None,
+            space_type: None,
             tiles: vec![
                 vec!["#".into(), "#".into(), "#".into(), "#".into(), "#".into()],
                 vec!["#".into(), ".".into(), ".".into(), ".".into(), "#".into()],
@@ -424,6 +519,7 @@ mod tests {
         web::Data::new(Mutex::new(AppState {
             session_manager: SessionManager::new(room_def),
             connections: HashMap::new(),
+            player_registry: PlayerRegistry::new(),
         }))
     }
 
@@ -471,6 +567,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         let msgs = handle_text_message(&state, player_id, r#"{"type":"ping","payload":{}}"#);
@@ -493,6 +590,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         let msgs = handle_text_message(&state, player_id, "not json");
@@ -520,6 +618,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         let msgs = handle_text_message(
@@ -527,11 +626,13 @@ mod tests {
             player_id,
             r#"{"type":"create_session","payload":{"username":"Alice"}}"#,
         );
-        assert_eq!(msgs.len(), 1);
+        // SessionCreated + SpaceEntered
+        assert!(msgs.len() >= 1);
         match &msgs[0] {
             ServerMessage::SessionCreated(info) => {
                 assert_eq!(info.player_count, 1);
                 assert_eq!(info.room_id, "test");
+                assert_eq!(info.player_id, player_id);
             }
             other => panic!("Expected SessionCreated, got {other:?}"),
         }
@@ -557,6 +658,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         let msgs = handle_text_message(
@@ -588,6 +690,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         // Create session first
@@ -629,6 +732,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         let msgs = handle_text_message(
@@ -660,6 +764,7 @@ mod tests {
                     session_id: None,
                 },
             );
+            s.player_registry.register(player_id.to_string());
         }
 
         // Create session
@@ -674,10 +779,129 @@ mod tests {
 
         let s = state.lock().unwrap();
         assert!(!s.connections.contains_key(player_id));
+        assert!(!s.player_registry.contains(player_id));
         // Session should be cleaned up (was only player)
         assert!(s
             .session_manager
             .find_session_for_player(player_id)
             .is_none());
+    }
+
+    // ─── Space transition tests ──────────────────────────────────────────────
+
+    #[actix_web::test]
+    async fn test_handle_text_message_space_transition() {
+        let state = test_app_state();
+        let player_id = "test-player";
+
+        {
+            let mut s = state.lock().unwrap();
+            s.connections.insert(
+                player_id.to_string(),
+                PlayerConnection {
+                    player_id: player_id.to_string(),
+                    username: String::new(),
+                    session_id: None,
+                },
+            );
+            s.player_registry.register(player_id.to_string());
+        }
+
+        // Create a spoke session
+        let create_msgs = handle_text_message(
+            &state,
+            player_id,
+            r#"{"type":"create_session","payload":{"username":"Alice"}}"#,
+        );
+        let spoke_id = match &create_msgs[0] {
+            ServerMessage::SessionCreated(info) => info.session_id.clone(),
+            _ => panic!("Expected SessionCreated"),
+        };
+
+        // Get hub ID
+        let hub_id = {
+            let s = state.lock().unwrap();
+            s.session_manager.hub_space_id().to_string()
+        };
+
+        // Transition to hub
+        let transition_json = format!(
+            r#"{{"type":"space_transition","payload":{{"targetSpaceId":"{}"}}}}"#,
+            hub_id
+        );
+        let msgs = handle_text_message(&state, player_id, &transition_json);
+
+        // Should have SpaceLeft + SpaceEntered
+        let has_left = msgs.iter().any(|m| matches!(m, ServerMessage::SpaceLeft(_)));
+        let has_entered = msgs.iter().any(|m| matches!(m, ServerMessage::SpaceEntered(_)));
+        assert!(has_left, "Should have SpaceLeft for spoke");
+        assert!(has_entered, "Should have SpaceEntered for hub");
+
+        // Old spoke should be cleaned up
+        let s = state.lock().unwrap();
+        assert!(s.session_manager.get_state(&spoke_id).is_none());
+    }
+
+    #[actix_web::test]
+    async fn test_handle_text_message_space_transition_without_space() {
+        let state = test_app_state();
+        let player_id = "test-player";
+
+        {
+            let mut s = state.lock().unwrap();
+            s.connections.insert(
+                player_id.to_string(),
+                PlayerConnection {
+                    player_id: player_id.to_string(),
+                    username: String::new(),
+                    session_id: None,
+                },
+            );
+            s.player_registry.register(player_id.to_string());
+        }
+
+        let msgs = handle_text_message(
+            &state,
+            player_id,
+            r#"{"type":"space_transition","payload":{"targetSpaceId":"some-space"}}"#,
+        );
+        assert_eq!(msgs.len(), 1);
+        match &msgs[0] {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.code, error_codes::NOT_IN_SESSION);
+            }
+            other => panic!("Expected Error, got {other:?}"),
+        }
+    }
+
+    #[actix_web::test]
+    async fn test_session_created_includes_player_id() {
+        let state = test_app_state();
+        let player_id = "test-player";
+
+        {
+            let mut s = state.lock().unwrap();
+            s.connections.insert(
+                player_id.to_string(),
+                PlayerConnection {
+                    player_id: player_id.to_string(),
+                    username: String::new(),
+                    session_id: None,
+                },
+            );
+            s.player_registry.register(player_id.to_string());
+        }
+
+        let msgs = handle_text_message(
+            &state,
+            player_id,
+            r#"{"type":"create_session","payload":{"username":"Alice"}}"#,
+        );
+        match &msgs[0] {
+            ServerMessage::SessionCreated(info) => {
+                assert_eq!(info.player_id, player_id);
+            }
+            other => panic!("Expected SessionCreated, got {other:?}"),
+        }
     }
 }

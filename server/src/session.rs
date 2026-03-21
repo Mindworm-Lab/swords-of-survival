@@ -1,44 +1,28 @@
-/// Session management — game-agnostic session layer.
+/// Session management — backward-compatible facade over the space model.
 ///
-/// The `SessionManager` manages game sessions. Each session has a unique ID,
-/// a player list, and a `GameInstance`. The session layer is transport-agnostic:
-/// it doesn't know about WebSockets. It receives commands and produces responses.
-use std::collections::HashMap;
-
-use uuid::Uuid;
-
-use crate::content::{self, RoomDefinition};
-use crate::game::{GameInstance, MoveError, MAX_PLAYERS};
+/// The `SessionManager` provides the original iter-0 API surface (create_session,
+/// join_session, leave_session, handle_move, etc.) while delegating internally to
+/// the `SpaceRegistry` and `PlayerRegistry`. This preserves backward compatibility
+/// for existing WebSocket message handlers in main.rs.
+///
+/// "Session" in this layer maps to a spoke space. The hub space is managed
+/// directly via the SpaceRegistry.
+use crate::content::RoomDefinition;
 use crate::protocol::{
     error_codes, Direction, EmptyPayload, ErrorPayload, GameState,
-    PlayerJoinedPayload, PlayerLeftPayload, ServerMessage, SessionInfo,
+    ServerMessage,
 };
+use crate::space::{SpaceRegistry, SpaceResponse};
 
 /// Tracks which session a connected player is in.
+///
+/// Kept for backward compatibility with main.rs connection tracking.
 #[derive(Debug, Clone)]
 pub struct PlayerConnection {
     #[allow(dead_code)]
     pub player_id: String,
     pub username: String,
     pub session_id: Option<String>,
-}
-
-/// Manages all active game sessions.
-#[derive(Debug)]
-pub struct SessionManager {
-    sessions: HashMap<String, GameSession>,
-    /// Default room definition, loaded at startup.
-    default_room: RoomDefinition,
-    /// Additional room definitions keyed by ID.
-    rooms: HashMap<String, RoomDefinition>,
-}
-
-/// A single game session.
-#[derive(Debug)]
-pub struct GameSession {
-    pub game: GameInstance,
-    /// Set of player IDs in this session.
-    pub player_ids: Vec<String>,
 }
 
 /// Result of processing a client command: messages to send back.
@@ -68,176 +52,66 @@ impl SessionResponse {
     }
 }
 
+impl From<SpaceResponse> for SessionResponse {
+    fn from(resp: SpaceResponse) -> Self {
+        SessionResponse {
+            to_sender: resp.to_sender,
+            to_others: resp.to_others,
+        }
+    }
+}
+
+/// Manages all active game sessions, delegating to the space model.
+///
+/// "Sessions" in the original API map to spoke spaces in the new model.
+#[derive(Debug)]
+pub struct SessionManager {
+    /// The underlying space registry that owns all game state.
+    pub space_registry: SpaceRegistry,
+}
+
 impl SessionManager {
     /// Create a new session manager, loading the default room.
     pub fn new(default_room: RoomDefinition) -> Self {
-        let mut rooms = HashMap::new();
-        rooms.insert(default_room.id.clone(), default_room.clone());
         Self {
-            sessions: HashMap::new(),
-            default_room,
-            rooms,
+            space_registry: SpaceRegistry::new(default_room),
         }
     }
 
-    /// Create a new game session.
+    /// Create a new game session (creates a spoke space).
     pub fn create_session(
         &mut self,
         player_id: &str,
         username: &str,
         room_id: Option<&str>,
     ) -> SessionResponse {
-        let room_def = match room_id {
-            Some(id) => {
-                // Try cached rooms first, then load from disk
-                if let Some(def) = self.rooms.get(id) {
-                    def.clone()
-                } else {
-                    match content::load_room_by_id(id) {
-                        Ok(def) => {
-                            self.rooms.insert(def.id.clone(), def.clone());
-                            def
-                        }
-                        Err(e) => {
-                            return SessionResponse::error(
-                                error_codes::SESSION_NOT_FOUND,
-                                &format!("Room not found: {e}"),
-                            );
-                        }
-                    }
-                }
-            }
-            None => self.default_room.clone(),
-        };
-
-        let session_id = Uuid::new_v4().to_string();
-        let mut game = match GameInstance::new(session_id.clone(), &room_def) {
-            Ok(g) => g,
-            Err(e) => {
-                return SessionResponse::error(
-                    error_codes::SESSION_NOT_FOUND,
-                    &format!("Failed to create game: {e}"),
-                );
-            }
-        };
-
-        // Add the creating player
-        game.add_player(player_id.to_string(), username.to_string());
-
-        let room_id = room_def.id.clone();
-        let session = GameSession {
-            game,
-            player_ids: vec![player_id.to_string()],
-        };
-
-        let info = SessionInfo {
-            session_id: session_id.clone(),
-            player_count: 1,
-            max_players: MAX_PLAYERS,
-            room_id,
-        };
-
-        self.sessions.insert(session_id, session);
-
-        SessionResponse::single(ServerMessage::SessionCreated(info))
+        self.space_registry
+            .create_spoke(player_id, username, room_id)
+            .into()
     }
 
-    /// Join an existing session.
+    /// Join an existing session (joins a spoke space).
     pub fn join_session(
         &mut self,
         player_id: &str,
         username: &str,
         session_id: &str,
     ) -> SessionResponse {
-        let session = match self.sessions.get_mut(session_id) {
-            Some(s) => s,
-            None => {
-                return SessionResponse::error(
-                    error_codes::SESSION_NOT_FOUND,
-                    &format!("No session with ID '{session_id}'"),
-                );
-            }
-        };
-
-        if session.game.player_count() >= MAX_PLAYERS {
-            return SessionResponse::error(
-                error_codes::SESSION_FULL,
-                "Session has reached maximum players",
-            );
-        }
-
-        // Add the player
-        session
-            .game
-            .add_player(player_id.to_string(), username.to_string());
-        session.player_ids.push(player_id.to_string());
-
-        let info = SessionInfo {
-            session_id: session_id.to_string(),
-            player_count: session.game.player_count(),
-            max_players: MAX_PLAYERS,
-            room_id: session.game.room.id.clone(),
-        };
-
-        // Notify others
-        let join_msg = ServerMessage::PlayerJoined(PlayerJoinedPayload {
-            player_id: player_id.to_string(),
-            username: username.to_string(),
-        });
-
-        let others: Vec<(String, ServerMessage)> = session
-            .player_ids
-            .iter()
-            .filter(|id| id.as_str() != player_id)
-            .map(|id| (id.clone(), join_msg.clone()))
-            .collect();
-
-        SessionResponse {
-            to_sender: vec![ServerMessage::SessionJoined(info)],
-            to_others: others,
-        }
+        self.space_registry
+            .join_space(player_id, username, session_id)
+            .into()
     }
 
-    /// Leave a session.
+    /// Leave a session (leaves a spoke space).
     pub fn leave_session(
         &mut self,
         player_id: &str,
         username: &str,
         session_id: &str,
     ) -> SessionResponse {
-        let session = match self.sessions.get_mut(session_id) {
-            Some(s) => s,
-            None => {
-                return SessionResponse::error(
-                    error_codes::NOT_IN_SESSION,
-                    "Not in a session",
-                );
-            }
-        };
-
-        session.game.remove_player(player_id);
-        session.player_ids.retain(|id| id != player_id);
-
-        let leave_msg = ServerMessage::PlayerLeft(PlayerLeftPayload {
-            player_id: player_id.to_string(),
-            username: username.to_string(),
-        });
-
-        let others: Vec<(String, ServerMessage)> = session
-            .player_ids
-            .iter()
-            .map(|id| (id.clone(), leave_msg.clone()))
-            .collect();
-
-        // Clean up empty sessions
-        if session.player_ids.is_empty() {
-            self.sessions.remove(session_id);
-        }
-
-        SessionResponse {
-            to_sender: vec![],
-            to_others: others,
-        }
+        self.space_registry
+            .leave_space(player_id, username, session_id)
+            .into()
     }
 
     /// Process a move command.
@@ -247,52 +121,15 @@ impl SessionManager {
         session_id: &str,
         direction: Direction,
     ) -> SessionResponse {
-        let session = match self.sessions.get_mut(session_id) {
-            Some(s) => s,
-            None => {
-                return SessionResponse::error(
-                    error_codes::NOT_IN_SESSION,
-                    "Not in a session",
-                );
-            }
-        };
-
-        match session.game.move_player(player_id, direction) {
-            Ok(_new_pos) => {
-                session.game.advance_tick();
-                let state = session.game.snapshot();
-                let update = ServerMessage::StateUpdate(state);
-
-                // Broadcast to all players including the mover
-                let others: Vec<(String, ServerMessage)> = session
-                    .player_ids
-                    .iter()
-                    .filter(|id| id.as_str() != player_id)
-                    .map(|id| (id.clone(), update.clone()))
-                    .collect();
-
-                SessionResponse {
-                    to_sender: vec![update],
-                    to_others: others,
-                }
-            }
-            Err(e) => {
-                let msg = match e {
-                    MoveError::PlayerNotFound => "Player not found in game",
-                    MoveError::OutOfBounds => "Move would go out of bounds",
-                    MoveError::NotWalkable => "Can't walk through that tile",
-                };
-                SessionResponse::error(error_codes::INVALID_MOVE, msg)
-            }
-        }
+        self.space_registry
+            .handle_move(player_id, session_id, direction)
+            .into()
     }
 
     /// Get the current game state for a session.
     #[allow(dead_code)]
     pub fn get_state(&self, session_id: &str) -> Option<GameState> {
-        self.sessions
-            .get(session_id)
-            .map(|s| s.game.snapshot())
+        self.space_registry.get_state(session_id)
     }
 
     /// Handle a ping — just returns pong.
@@ -301,15 +138,60 @@ impl SessionManager {
         SessionResponse::single(ServerMessage::Pong(EmptyPayload {}))
     }
 
-    /// Find a session ID for a player. Linear scan — fine for iter-0.
+    /// Find a session ID for a player. Delegates to space registry.
     #[allow(dead_code)]
     pub fn find_session_for_player(&self, player_id: &str) -> Option<String> {
-        for (session_id, session) in &self.sessions {
-            if session.player_ids.iter().any(|id| id == player_id) {
-                return Some(session_id.clone());
-            }
+        self.space_registry.find_space_for_player(player_id)
+    }
+
+    /// Handle a space transition request.
+    pub fn handle_space_transition(
+        &mut self,
+        player_id: &str,
+        username: &str,
+        from_space_id: &str,
+        target_space_id: &str,
+    ) -> SessionResponse {
+        if from_space_id == target_space_id {
+            return SessionResponse::error(
+                error_codes::ALREADY_IN_SPACE,
+                "Already in that space",
+            );
         }
-        None
+
+        let result = self.space_registry.transition_player(
+            player_id,
+            username,
+            from_space_id,
+            target_space_id,
+        );
+
+        // Merge transition result into session response format.
+        // to_old_space and to_new_space both go into to_others.
+        let mut to_others = result.to_old_space;
+        to_others.extend(result.to_new_space);
+
+        SessionResponse {
+            to_sender: result.to_sender,
+            to_others,
+        }
+    }
+
+    /// Get the hub space ID.
+    pub fn hub_space_id(&self) -> &str {
+        &self.space_registry.hub_space_id
+    }
+
+    /// Enter the hub space.
+    #[allow(dead_code)]
+    pub fn enter_hub(
+        &mut self,
+        player_id: &str,
+        username: &str,
+    ) -> SessionResponse {
+        self.space_registry
+            .enter_hub(player_id, username)
+            .into()
     }
 }
 
@@ -317,6 +199,7 @@ impl SessionManager {
 mod tests {
     use super::*;
     use crate::content::RoomDefinition;
+    use crate::game::MAX_PLAYERS;
     use crate::protocol::Position;
 
     fn test_room_def() -> RoomDefinition {
@@ -326,6 +209,7 @@ mod tests {
             width: 5,
             height: 3,
             description: None,
+            space_type: None,
             tiles: vec![
                 vec!["#".into(), "#".into(), "#".into(), "#".into(), "#".into()],
                 vec!["#".into(), ".".into(), ".".into(), ".".into(), "#".into()],
@@ -340,12 +224,14 @@ mod tests {
     fn test_create_session() {
         let mut mgr = SessionManager::new(test_room_def());
         let resp = mgr.create_session("p1", "Alice", None);
-        assert_eq!(resp.to_sender.len(), 1);
+        // SessionCreated + SpaceEntered
+        assert!(resp.to_sender.len() >= 1);
         match &resp.to_sender[0] {
             ServerMessage::SessionCreated(info) => {
                 assert_eq!(info.player_count, 1);
                 assert_eq!(info.max_players, MAX_PLAYERS);
                 assert_eq!(info.room_id, "test");
+                assert_eq!(info.player_id, "p1");
             }
             other => panic!("Expected SessionCreated, got {other:?}"),
         }
@@ -361,11 +247,12 @@ mod tests {
         };
 
         let join_resp = mgr.join_session("p2", "Bob", &session_id);
-        assert_eq!(join_resp.to_sender.len(), 1);
+        assert!(join_resp.to_sender.len() >= 1);
         match &join_resp.to_sender[0] {
             ServerMessage::SessionJoined(info) => {
                 assert_eq!(info.player_count, 2);
                 assert_eq!(info.session_id, session_id);
+                assert_eq!(info.player_id, "p2");
             }
             other => panic!("Expected SessionJoined, got {other:?}"),
         }
@@ -499,6 +386,63 @@ mod tests {
         match &resp.to_sender[0] {
             ServerMessage::Error(e) => {
                 assert_eq!(e.code, error_codes::SESSION_FULL);
+            }
+            other => panic!("Expected Error, got {other:?}"),
+        }
+    }
+
+    // ─── Space transition tests ──────────────────────────────────────────────
+
+    #[test]
+    fn test_hub_space_exists() {
+        let mgr = SessionManager::new(test_room_def());
+        assert!(!mgr.hub_space_id().is_empty());
+    }
+
+    #[test]
+    fn test_enter_hub() {
+        let mut mgr = SessionManager::new(test_room_def());
+        let resp = mgr.enter_hub("p1", "Alice");
+        assert_eq!(resp.to_sender.len(), 1);
+        match &resp.to_sender[0] {
+            ServerMessage::SpaceEntered(payload) => {
+                assert_eq!(payload.player_id, "p1");
+            }
+            other => panic!("Expected SpaceEntered, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_space_transition_spoke_to_hub() {
+        let mut mgr = SessionManager::new(test_room_def());
+
+        // Create a spoke
+        let create_resp = mgr.create_session("p1", "Alice", None);
+        let spoke_id = match &create_resp.to_sender[0] {
+            ServerMessage::SessionCreated(info) => info.session_id.clone(),
+            _ => panic!("Expected SessionCreated"),
+        };
+
+        let hub_id = mgr.hub_space_id().to_string();
+        let resp = mgr.handle_space_transition("p1", "Alice", &spoke_id, &hub_id);
+
+        // Should have SpaceLeft + SpaceEntered
+        let has_left = resp.to_sender.iter().any(|m| matches!(m, ServerMessage::SpaceLeft(_)));
+        let has_entered = resp.to_sender.iter().any(|m| matches!(m, ServerMessage::SpaceEntered(_)));
+        assert!(has_left, "Should have SpaceLeft");
+        assert!(has_entered, "Should have SpaceEntered");
+    }
+
+    #[test]
+    fn test_space_transition_same_space() {
+        let mut mgr = SessionManager::new(test_room_def());
+        let hub_id = mgr.hub_space_id().to_string();
+        mgr.enter_hub("p1", "Alice");
+
+        let resp = mgr.handle_space_transition("p1", "Alice", &hub_id, &hub_id);
+        match &resp.to_sender[0] {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.code, error_codes::ALREADY_IN_SPACE);
             }
             other => panic!("Expected Error, got {other:?}"),
         }

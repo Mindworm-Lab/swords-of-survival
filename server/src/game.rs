@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use crate::content::{self, ContentError, RoomDefinition};
 use crate::protocol::{
-    Direction, Entity, GameState, Player, Position, Room, Tile,
+    Direction, Entity, GameState, Player, Position, Room, SpaceType, Tile,
 };
 
 /// The default room to load when no room ID is specified.
@@ -29,6 +29,9 @@ pub struct GameInstance {
     pub room: Room,
     pub players: HashMap<String, Player>,
     pub entities: HashMap<String, Entity>,
+    /// Optional metadata: what kind of space this game runs in.
+    #[allow(dead_code)]
+    pub space_type: Option<SpaceType>,
     spawn_points: Vec<Position>,
     next_spawn_index: usize,
 }
@@ -46,6 +49,7 @@ impl GameInstance {
             room,
             players: HashMap::new(),
             entities: HashMap::new(),
+            space_type: None,
             spawn_points: room_def.spawn_points.clone(),
             next_spawn_index: 0,
         })
@@ -213,6 +217,7 @@ mod tests {
             width: 5,
             height: 3,
             description: None,
+            space_type: None,
             tiles: vec![
                 vec!["#".into(), "#".into(), "#".into(), "#".into(), "#".into()],
                 vec!["#".into(), ".".into(), "+".into(), ".".into(), "#".into()],

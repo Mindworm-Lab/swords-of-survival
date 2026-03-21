@@ -1,150 +1,65 @@
 /**
- * Root application component — simple state machine: lobby → game.
+ * Root application component — routes between lobby and game screens.
  *
- * Owns the WebSocket connection and routes server messages to update
- * application state. The connection is created once and shared via props.
+ * Owns the WebSocket connection. On connect, wires the centralized
+ * messageHandler as the message dispatcher and syncs connection status
+ * to the Zustand store. All game state flows through:
+ *
+ *   WebSocket → Zod validation (connection.ts) → messageHandler → Zustand store
+ *
+ * React components read state via useGameStore selectors.
+ * The PixiJS SceneRuntime subscribes to the vanilla store directly.
  */
 
-import { useState, useEffect, useMemo } from "react";
-import type {
-  GameState,
-  SessionInfo,
-  ServerMessage,
-} from "@swords-of-survival/protocol";
-import { assertNever } from "@swords-of-survival/protocol";
-import {
-  createConnection,
-  type Connection,
-  type ConnectionState,
-} from "./network/connection.ts";
+import { useEffect, useMemo } from "react";
+
+import { createConnection } from "./network/connection.ts";
+import { handleServerMessage } from "./network/messageHandler.ts";
+import { gameStore, useGameStore } from "./stores/gameStore.ts";
 import { LobbyScreen } from "./lobby/LobbyScreen.tsx";
-import { GameView } from "./game/GameView.tsx";
-
-// ─── Application State ───────────────────────────────────────────────────────
-
-type AppScreen =
-  | { readonly kind: "lobby" }
-  | {
-      readonly kind: "game";
-      readonly sessionInfo: SessionInfo;
-      readonly playerId: string | null;
-    };
+import { GameViewPixi } from "./game/GameViewPixi.tsx";
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function App() {
   // Connection is created once (via useMemo) so it's available in render
   // without reading a ref. It never changes identity.
-  const connection: Connection = useMemo(() => createConnection(), []);
+  const connection = useMemo(() => createConnection(), []);
 
-  const [connectionState, setConnectionState] = useState<ConnectionState>({
-    status: "disconnected",
-    error: null,
-  });
-  const [screen, setScreen] = useState<AppScreen>({ kind: "lobby" });
-  const [gameState, setGameState] = useState<GameState | null>(null);
-
-  // Wire up connection events and connect
+  // Wire connection events → Zustand store. Connect on mount, disconnect on unmount.
   useEffect(() => {
-    function handleMessage(message: ServerMessage): void {
-      switch (message.type) {
-        case "session_created":
-          setScreen({
-            kind: "game",
-            sessionInfo: message.payload,
-            playerId: null,
-          });
-          setGameState(null);
-          break;
+    // All validated server messages dispatch to the centralized handler,
+    // which updates the Zustand store via its action methods.
+    const unsubMessage = connection.onMessage(handleServerMessage);
 
-        case "session_joined":
-          setScreen({
-            kind: "game",
-            sessionInfo: message.payload,
-            playerId: null,
-          });
-          setGameState(null);
-          break;
-
-        case "state_update":
-          setGameState(message.payload);
-          break;
-
-        case "player_joined":
-          // Handled via state_update; could show a toast in future
-          break;
-
-        case "player_left":
-          // Handled via state_update; could show a toast in future
-          break;
-
-        case "error":
-          console.error(
-            `[Server Error] ${message.payload.code}: ${message.payload.message}`,
-          );
-          break;
-
-        case "pong":
-          // Heartbeat response — no action needed
-          break;
-
-        default:
-          assertNever(message);
+    // Sync connection status changes to the store so all consumers
+    // (LobbyScreen, GameViewPixi HUD) can read from one source of truth.
+    const unsubStatus = connection.onStatusChange((state) => {
+      gameStore.getState().setConnectionState(
+        state.status,
+        state.error ?? undefined,
+      );
+      // On disconnect, reset all game state to prevent stale data leaks.
+      if (state.status === "disconnected") {
+        gameStore.getState().reset();
       }
-    }
-
-    const unsubStatus = connection.onStatusChange(setConnectionState);
-    const unsubMessage = connection.onMessage(handleMessage);
+    });
 
     connection.connect();
 
     return () => {
-      unsubStatus();
       unsubMessage();
+      unsubStatus();
       connection.disconnect();
     };
   }, [connection]);
 
-  // Derive playerId from gameState if we're in-game
-  const playerId =
-    screen.kind === "game"
-      ? (screen.playerId ?? derivePlayerId(gameState))
-      : null;
+  // Screen routing: if sessionInfo exists, we're in a game session.
+  const sessionInfo = useGameStore((s) => s.sessionInfo);
 
-  switch (screen.kind) {
-    case "lobby":
-      return (
-        <LobbyScreen
-          connection={connection}
-          connectionState={connectionState}
-        />
-      );
-    case "game":
-      return (
-        <GameView
-          connection={connection}
-          connectionState={connectionState}
-          gameState={gameState}
-          sessionInfo={screen.sessionInfo}
-          playerId={playerId}
-        />
-      );
-    default:
-      assertNever(screen);
+  if (sessionInfo !== null) {
+    return <GameViewPixi connection={connection} />;
   }
-}
 
-/**
- * Attempt to derive the current player's ID from the game state.
- * For iter-0, we take the first player in the list as a heuristic.
- * The server should eventually send an explicit "your player ID" message.
- */
-function derivePlayerId(state: GameState | null): string | null {
-  if (state === null) return null;
-  const playerIds = Object.keys(state.players);
-  // Heuristic: if there's only one player, it's us
-  if (playerIds.length === 1) return playerIds[0] ?? null;
-  // With multiple players, we can't reliably determine which is ours
-  // without a server-assigned ID. Return null for now.
-  return playerIds[0] ?? null;
+  return <LobbyScreen connection={connection} />;
 }

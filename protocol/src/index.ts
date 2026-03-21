@@ -25,6 +25,10 @@ export type {
   GameState,
   SessionInfo,
 
+  // Space model
+  SpaceType,
+  SpaceInfo,
+
   // Client messages (union + individual)
   ClientMessage,
   ClientJoinMessage,
@@ -33,6 +37,7 @@ export type {
   ClientCreateSessionMessage,
   ClientLeaveMessage,
   ClientPingMessage,
+  ClientSpaceTransitionMessage,
 
   // Server messages (union + individual)
   ServerMessage,
@@ -43,6 +48,9 @@ export type {
   ServerSessionJoinedMessage,
   ServerErrorMessage,
   ServerPongMessage,
+  ServerMoveResultMessage,
+  ServerSpaceEnteredMessage,
+  ServerSpaceLeftMessage,
 } from "./types.js";
 
 export {
@@ -51,6 +59,7 @@ export {
   SERVER_MESSAGE_TYPES,
   DIRECTIONS,
   TILE_TYPES,
+  SPACE_TYPES,
 
   // Type guards
   isClientMessage,
