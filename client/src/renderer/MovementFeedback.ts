@@ -152,7 +152,7 @@ export class MovementFeedback {
   resolveMoveResult(
     accepted: boolean,
     _confirmedPos: Position,
-    direction: Direction,
+    _direction: Direction,
     _reason?: string,
   ): void {
     this.clearTimeout();
