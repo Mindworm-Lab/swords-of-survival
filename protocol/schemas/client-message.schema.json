@@ -1,0 +1,92 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://swords-of-survival.dev/schemas/client-message.schema.json",
+  "title": "ClientMessage",
+  "description": "Messages sent from client to server. Tagged union on the 'type' field.",
+  "type": "object",
+  "required": ["type", "payload"],
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "join" },
+        "payload": {
+          "type": "object",
+          "required": ["username"],
+          "properties": {
+            "username": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "move" },
+        "payload": {
+          "type": "object",
+          "required": ["direction"],
+          "properties": {
+            "direction": { "$ref": "#/definitions/Direction" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "action" },
+        "payload": {
+          "type": "object",
+          "required": ["action"],
+          "properties": {
+            "action": { "type": "string" },
+            "target": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "create_session" },
+        "payload": {
+          "type": "object",
+          "required": ["username"],
+          "properties": {
+            "username": { "type": "string", "minLength": 1 },
+            "roomId": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "leave" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "ping" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "Direction": {
+      "type": "string",
+      "enum": ["up", "down", "left", "right"],
+      "description": "Cardinal movement directions on the tile grid."
+    }
+  }
+}

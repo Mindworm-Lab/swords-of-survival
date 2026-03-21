@@ -1,0 +1,29 @@
+{
+  "name": "@swords-of-survival/protocol",
+  "version": "0.1.0",
+  "description": "Shared protocol definitions for Swords of Survival — the canonical contract between Rust server and TypeScript client.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "src"
+  ],
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

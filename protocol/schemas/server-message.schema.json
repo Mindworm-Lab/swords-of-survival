@@ -1,0 +1,86 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://swords-of-survival.dev/schemas/server-message.schema.json",
+  "title": "ServerMessage",
+  "description": "Messages sent from server to client. Tagged union on the 'type' field.",
+  "type": "object",
+  "required": ["type", "payload"],
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "state_update" },
+        "payload": { "$ref": "game-state.schema.json" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "player_joined" },
+        "payload": {
+          "type": "object",
+          "required": ["playerId", "username"],
+          "additionalProperties": false,
+          "properties": {
+            "playerId": { "type": "string" },
+            "username": { "type": "string" }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "player_left" },
+        "payload": {
+          "type": "object",
+          "required": ["playerId", "username"],
+          "additionalProperties": false,
+          "properties": {
+            "playerId": { "type": "string" },
+            "username": { "type": "string" }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "session_created" },
+        "payload": { "$ref": "game-state.schema.json#/definitions/SessionInfo" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "session_joined" },
+        "payload": { "$ref": "game-state.schema.json#/definitions/SessionInfo" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "error" },
+        "payload": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "Machine-readable error code."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable error description."
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "pong" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

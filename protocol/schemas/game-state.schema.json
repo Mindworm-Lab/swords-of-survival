@@ -1,0 +1,133 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://swords-of-survival.dev/schemas/game-state.schema.json",
+  "title": "GameState",
+  "description": "Complete game state snapshot sent from server to client. The server is authoritative.",
+  "type": "object",
+  "required": ["sessionId", "tick", "room", "players", "entities"],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "description": "Unique identifier for this game session."
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonically increasing server tick counter."
+    },
+    "room": { "$ref": "#/definitions/Room" },
+    "players": {
+      "type": "object",
+      "description": "Players keyed by player ID.",
+      "additionalProperties": { "$ref": "#/definitions/Player" }
+    },
+    "entities": {
+      "type": "object",
+      "description": "Entities keyed by entity ID.",
+      "additionalProperties": { "$ref": "#/definitions/Entity" }
+    }
+  },
+  "definitions": {
+    "Position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "integer", "description": "Horizontal coordinate (0 = left)." },
+        "y": { "type": "integer", "description": "Vertical coordinate (0 = top)." }
+      }
+    },
+    "TileType": {
+      "type": "string",
+      "enum": ["wall", "floor", "door", "water", "lava"],
+      "description": "Tile terrain types."
+    },
+    "Tile": {
+      "type": "object",
+      "required": ["tileType", "symbol", "walkable"],
+      "additionalProperties": false,
+      "properties": {
+        "tileType": { "$ref": "#/definitions/TileType" },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single character display symbol."
+        },
+        "walkable": { "type": "boolean" },
+        "properties": {
+          "type": "object",
+          "description": "Optional additional properties for this tile."
+        }
+      }
+    },
+    "Room": {
+      "type": "object",
+      "required": ["id", "width", "height", "tiles"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "tiles": {
+          "type": "array",
+          "description": "2D grid of tiles, indexed as tiles[y][x]. Row-major order.",
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/Tile" }
+          }
+        }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "position", "health", "maxHealth", "symbol"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "username": { "type": "string" },
+        "position": { "$ref": "#/definitions/Position" },
+        "health": { "type": "integer", "minimum": 0 },
+        "maxHealth": { "type": "integer", "minimum": 1 },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single character display symbol (typically '@')."
+        }
+      }
+    },
+    "Entity": {
+      "type": "object",
+      "required": ["id", "entityType", "position", "symbol", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "entityType": { "type": "string" },
+        "position": { "$ref": "#/definitions/Position" },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "description": "Single character display symbol."
+        },
+        "properties": {
+          "type": "object",
+          "description": "Entity-specific properties (damage, hostile, etc.)."
+        }
+      }
+    },
+    "SessionInfo": {
+      "type": "object",
+      "required": ["sessionId", "playerCount", "maxPlayers", "roomId"],
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": { "type": "string" },
+        "playerCount": { "type": "integer", "minimum": 0 },
+        "maxPlayers": { "type": "integer", "minimum": 1 },
+        "roomId": { "type": "string" }
+      }
+    }
+  }
+}

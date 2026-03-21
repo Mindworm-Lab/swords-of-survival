@@ -4,6 +4,7 @@
 # Node / npm
 node_modules/
 /client/dist/
+/protocol/dist/
 
 # Environment
 .env

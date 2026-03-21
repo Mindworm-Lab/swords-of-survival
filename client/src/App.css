@@ -1,0 +1,66 @@
+/**
+ * Global styles for Swords of Survival.
+ * Dark roguelike aesthetic — minimal, functional.
+ */
+
+/* Reset and base */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #0d0d1a;
+  color: #e0e0ff;
+  font-family: system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Focus styles for canvas */
+canvas:focus {
+  outline: 1px solid #00ff8844;
+}
+
+/* Input focus */
+input:focus {
+  border-color: #4a4a8e !important;
+}
+
+/* Button hover */
+button:not(:disabled):hover {
+  opacity: 0.85;
+}
+
+button:not(:disabled):active {
+  opacity: 0.7;
+}
+
+/* Scrollbar styling for dark theme */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0d0d1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a2a4e;
+  border-radius: 3px;
+}
+
+/* Selection */
+::selection {
+  background: #335588;
+  color: #e0e0ff;
+}

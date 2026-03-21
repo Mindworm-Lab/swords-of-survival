@@ -1,0 +1,10 @@
+{
+  "id": "health_potion",
+  "name": "Health Potion",
+  "symbol": "!",
+  "description": "Restores 25 health points.",
+  "properties": {
+    "healAmount": 25,
+    "consumable": true
+  }
+}

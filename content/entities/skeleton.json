@@ -1,0 +1,11 @@
+{
+  "id": "skeleton",
+  "name": "Skeleton",
+  "symbol": "s",
+  "baseHealth": 30,
+  "baseSpeed": 1,
+  "properties": {
+    "hostile": true,
+    "damage": 5
+  }
+}

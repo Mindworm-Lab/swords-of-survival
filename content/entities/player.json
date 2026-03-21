@@ -1,0 +1,8 @@
+{
+  "id": "player",
+  "name": "Player",
+  "symbol": "@",
+  "baseHealth": 100,
+  "baseSpeed": 1,
+  "properties": {}
+}
