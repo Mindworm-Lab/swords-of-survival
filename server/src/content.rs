@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::protocol::{Position, Room, Tile, TileType};
+use crate::protocol::{ExitType, Position, Room, RoomExit, Tile, TileType};
 
 /// Raw room definition as stored in content JSON files.
 #[derive(Debug, Clone, Deserialize)]
@@ -26,6 +26,21 @@ pub struct RoomDefinition {
     pub spawn_points: Vec<Position>,
     #[allow(dead_code)]
     pub entities: Vec<serde_json::Value>,
+    /// Exit connections to other rooms.
+    #[serde(default)]
+    pub exits: Vec<RoomExitDefinition>,
+}
+
+/// Raw exit definition as stored in content JSON files.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomExitDefinition {
+    pub id: String,
+    pub position: Position,
+    pub target_room_id: String,
+    pub target_spawn_id: Option<String>,
+    pub label: String,
+    pub exit_type: ExitType,
 }
 
 /// Resolve the content directory path.
@@ -56,12 +71,12 @@ pub fn load_room_by_id(room_id: &str) -> Result<RoomDefinition, ContentError> {
     load_room_definition(&path)
 }
 
-/// Load the hub room definition ("hub_town").
+/// Load the hub room definition ("towne_square").
 ///
-/// Falls back to the provided default room if `hub_town.json` cannot be loaded.
+/// Falls back to the provided default room if `towne_square.json` cannot be loaded.
 #[allow(dead_code)]
 pub fn load_hub_room(fallback: &RoomDefinition) -> RoomDefinition {
-    load_room_by_id("hub_town").unwrap_or_else(|_| fallback.clone())
+    load_room_by_id("towne_square").unwrap_or_else(|_| fallback.clone())
 }
 
 /// Return the resolved space type for a room definition.
@@ -79,30 +94,147 @@ pub fn tile_from_code(code: &str) -> Result<Tile, ContentError> {
             tile_type: TileType::Wall,
             symbol: "#".to_string(),
             walkable: false,
+            elevation: None,
             properties: None,
         }),
         "." => Ok(Tile {
             tile_type: TileType::Floor,
             symbol: ".".to_string(),
             walkable: true,
+            elevation: None,
             properties: None,
         }),
         "+" => Ok(Tile {
             tile_type: TileType::Door,
             symbol: "+".to_string(),
             walkable: true,
+            elevation: None,
             properties: None,
         }),
         "~" => Ok(Tile {
             tile_type: TileType::Water,
             symbol: "~".to_string(),
             walkable: false,
+            elevation: None,
             properties: None,
         }),
         "=" => Ok(Tile {
             tile_type: TileType::Lava,
             symbol: "=".to_string(),
             walkable: false,
+            elevation: None,
+            properties: None,
+        }),
+        "," => Ok(Tile {
+            tile_type: TileType::Grass,
+            symbol: ",".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        ":" => Ok(Tile {
+            tile_type: TileType::Dirt,
+            symbol: ":".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "_" => Ok(Tile {
+            tile_type: TileType::Sand,
+            symbol: "_".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "o" => Ok(Tile {
+            tile_type: TileType::Stone,
+            symbol: "o".to_string(),
+            walkable: false,
+            elevation: None,
+            properties: None,
+        }),
+        "b" => Ok(Tile {
+            tile_type: TileType::Bridge,
+            symbol: "=".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "<" => Ok(Tile {
+            tile_type: TileType::StairsUp,
+            symbol: "<".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        ">" => Ok(Tile {
+            tile_type: TileType::StairsDown,
+            symbol: ">".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "T" => Ok(Tile {
+            tile_type: TileType::Tree,
+            symbol: "T".to_string(),
+            walkable: false,
+            elevation: None,
+            properties: None,
+        }),
+        "t" => Ok(Tile {
+            tile_type: TileType::Bush,
+            symbol: "t".to_string(),
+            walkable: false,
+            elevation: None,
+            properties: None,
+        }),
+        "%" => Ok(Tile {
+            tile_type: TileType::Road,
+            symbol: "%".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "O" => Ok(Tile {
+            tile_type: TileType::Cobblestone,
+            symbol: "O".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        ";" => Ok(Tile {
+            tile_type: TileType::Gravel,
+            symbol: ";".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "s" => Ok(Tile {
+            tile_type: TileType::Swamp,
+            symbol: "s".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "i" => Ok(Tile {
+            tile_type: TileType::Ice,
+            symbol: "i".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "*" => Ok(Tile {
+            tile_type: TileType::Snow,
+            symbol: "*".to_string(),
+            walkable: true,
+            elevation: None,
+            properties: None,
+        }),
+        "X" => Ok(Tile {
+            tile_type: TileType::ExitPortal,
+            symbol: "X".to_string(),
+            walkable: true,
+            elevation: None,
             properties: None,
         }),
         other => Err(ContentError::UnknownTileCode(other.to_string())),
@@ -130,6 +262,14 @@ pub fn resolve_room(def: &RoomDefinition) -> Result<Room, ContentError> {
         width: def.width,
         height: def.height,
         tiles,
+        exits: def.exits.iter().map(|e| RoomExit {
+                id: e.id.clone(),
+                position: e.position,
+                target_room_id: e.target_room_id.clone(),
+                target_spawn_id: e.target_spawn_id.clone(),
+                label: e.label.clone(),
+                exit_type: e.exit_type,
+            }).collect(),
     })
 }
 
@@ -224,8 +364,166 @@ mod tests {
 
     #[test]
     fn test_tile_from_code_unknown() {
-        let result = tile_from_code("X");
+        let result = tile_from_code("?");
         assert!(result.is_err());
+    }
+
+    // ─── New Tile Type Tests ─────────────────────────────────────────────
+
+    #[test]
+    fn test_tile_from_code_grass() {
+        let tile = tile_from_code(",").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Grass);
+        assert_eq!(tile.symbol, ",");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_dirt() {
+        let tile = tile_from_code(":").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Dirt);
+        assert_eq!(tile.symbol, ":");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_sand() {
+        let tile = tile_from_code("_").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Sand);
+        assert_eq!(tile.symbol, "_");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_stone() {
+        let tile = tile_from_code("o").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Stone);
+        assert_eq!(tile.symbol, "o");
+        assert!(!tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_bridge() {
+        let tile = tile_from_code("b").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Bridge);
+        assert_eq!(tile.symbol, "=");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_stairs_up() {
+        let tile = tile_from_code("<").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::StairsUp);
+        assert_eq!(tile.symbol, "<");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_stairs_down() {
+        let tile = tile_from_code(">").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::StairsDown);
+        assert_eq!(tile.symbol, ">");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_tree() {
+        let tile = tile_from_code("T").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Tree);
+        assert_eq!(tile.symbol, "T");
+        assert!(!tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_bush() {
+        let tile = tile_from_code("t").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Bush);
+        assert_eq!(tile.symbol, "t");
+        assert!(!tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_road() {
+        let tile = tile_from_code("%").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Road);
+        assert_eq!(tile.symbol, "%");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_cobblestone() {
+        let tile = tile_from_code("O").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Cobblestone);
+        assert_eq!(tile.symbol, "O");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_gravel() {
+        let tile = tile_from_code(";").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Gravel);
+        assert_eq!(tile.symbol, ";");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_swamp() {
+        let tile = tile_from_code("s").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Swamp);
+        assert_eq!(tile.symbol, "s");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_ice() {
+        let tile = tile_from_code("i").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Ice);
+        assert_eq!(tile.symbol, "i");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_snow() {
+        let tile = tile_from_code("*").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::Snow);
+        assert_eq!(tile.symbol, "*");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_tile_from_code_exit_portal() {
+        let tile = tile_from_code("X").expect("valid code");
+        assert_eq!(tile.tile_type, TileType::ExitPortal);
+        assert_eq!(tile.symbol, "X");
+        assert!(tile.walkable);
+    }
+
+    #[test]
+    fn test_resolve_room_with_new_tile_types() {
+        let def = RoomDefinition {
+            id: "mixed".to_string(),
+            name: "Mixed Room".to_string(),
+            width: 4,
+            height: 2,
+            description: None,
+            space_type: None,
+            tiles: vec![
+                vec!["T".to_string(), ",".to_string(), "b".to_string(), "X".to_string()],
+                vec!["o".to_string(), "s".to_string(), "<".to_string(), ">".to_string()],
+            ],
+            spawn_points: vec![Position { x: 1, y: 0 }],
+            entities: vec![],
+            exits: vec![],
+        };
+        let room = resolve_room(&def).expect("valid room");
+        assert_eq!(room.tiles[0][0].tile_type, TileType::Tree);
+        assert_eq!(room.tiles[0][1].tile_type, TileType::Grass);
+        assert_eq!(room.tiles[0][2].tile_type, TileType::Bridge);
+        assert_eq!(room.tiles[0][3].tile_type, TileType::ExitPortal);
+        assert_eq!(room.tiles[1][0].tile_type, TileType::Stone);
+        assert_eq!(room.tiles[1][1].tile_type, TileType::Swamp);
+        assert_eq!(room.tiles[1][2].tile_type, TileType::StairsUp);
+        assert_eq!(room.tiles[1][3].tile_type, TileType::StairsDown);
     }
 
     #[test]
@@ -243,6 +541,7 @@ mod tests {
             ],
             spawn_points: vec![Position { x: 1, y: 0 }],
             entities: vec![],
+            exits: vec![],
         };
         let room = resolve_room(&def).expect("valid room");
         assert_eq!(room.id, "test");
@@ -266,6 +565,7 @@ mod tests {
             tiles: vec![vec![".".to_string()]],
             spawn_points: vec![Position { x: 0, y: 0 }],
             entities: vec![],
+            exits: vec![],
         };
         assert_eq!(resolved_space_type(&def), "spoke");
     }
@@ -282,6 +582,7 @@ mod tests {
             tiles: vec![vec![".".to_string()]],
             spawn_points: vec![Position { x: 0, y: 0 }],
             entities: vec![],
+            exits: vec![],
         };
         assert_eq!(resolved_space_type(&def), "hub");
     }
@@ -298,6 +599,7 @@ mod tests {
             tiles: vec![vec![".".to_string()]],
             spawn_points: vec![Position { x: 0, y: 0 }],
             entities: vec![],
+            exits: vec![],
         };
         assert_eq!(resolved_space_type(&def), "spoke");
     }
@@ -323,7 +625,140 @@ mod tests {
         assert_eq!(room.tiles[1][1].tile_type, TileType::Floor);
         // Water tiles at row 12, cols 3-4
         assert_eq!(room.tiles[12][3].tile_type, TileType::Water);
-        // Door at row 7, col 19
-        assert_eq!(room.tiles[7][19].tile_type, TileType::Door);
+        // Exit portal at row 7, col 19 (was door before hub exits were added)
+        assert_eq!(room.tiles[7][19].tile_type, TileType::ExitPortal);
+    }
+
+    #[test]
+    fn test_resolve_room_with_exits() {
+        let def = RoomDefinition {
+            id: "hub".to_string(),
+            name: "Hub".to_string(),
+            width: 3,
+            height: 2,
+            description: None,
+            space_type: Some("hub".to_string()),
+            tiles: vec![
+                vec!["#".to_string(), ".".to_string(), "X".to_string()],
+                vec!["#".to_string(), ".".to_string(), "#".to_string()],
+            ],
+            spawn_points: vec![Position { x: 1, y: 0 }],
+            entities: vec![],
+            exits: vec![RoomExitDefinition {
+                id: "exit-1".to_string(),
+                position: Position { x: 2, y: 0 },
+                target_room_id: "harbor".to_string(),
+                target_spawn_id: Some("west_gate".to_string()),
+                label: "To Harbor".to_string(),
+                exit_type: ExitType::HubConnection,
+            }],
+        };
+        let room = resolve_room(&def).expect("valid room");
+        assert_eq!(room.exits.len(), 1);
+        assert_eq!(room.exits[0].id, "exit-1");
+        assert_eq!(room.exits[0].position, Position { x: 2, y: 0 });
+        assert_eq!(room.exits[0].target_room_id, "harbor");
+        assert_eq!(room.exits[0].target_spawn_id.as_deref(), Some("west_gate"));
+        assert_eq!(room.exits[0].label, "To Harbor");
+        assert_eq!(room.exits[0].exit_type, ExitType::HubConnection);
+    }
+
+    #[test]
+    fn test_resolve_room_with_spoke_entrance_exit() {
+        let def = RoomDefinition {
+            id: "forest".to_string(),
+            name: "Forest".to_string(),
+            width: 1,
+            height: 1,
+            description: None,
+            space_type: None,
+            tiles: vec![vec!["X".to_string()]],
+            spawn_points: vec![Position { x: 0, y: 0 }],
+            entities: vec![],
+            exits: vec![RoomExitDefinition {
+                id: "dungeon-entrance".to_string(),
+                position: Position { x: 0, y: 0 },
+                target_room_id: "dungeon_1".to_string(),
+                target_spawn_id: None,
+                label: "Enter Dungeon".to_string(),
+                exit_type: ExitType::SpokeEntrance,
+            }],
+        };
+        let room = resolve_room(&def).expect("valid room");
+        assert_eq!(room.exits.len(), 1);
+        assert_eq!(room.exits[0].exit_type, ExitType::SpokeEntrance);
+        assert!(room.exits[0].target_spawn_id.is_none());
+    }
+
+    #[test]
+    fn test_resolve_room_without_exits() {
+        let def = RoomDefinition {
+            id: "no_exits".to_string(),
+            name: "No Exits".to_string(),
+            width: 1,
+            height: 1,
+            description: None,
+            space_type: None,
+            tiles: vec![vec![".".to_string()]],
+            spawn_points: vec![Position { x: 0, y: 0 }],
+            entities: vec![],
+            exits: vec![],
+        };
+        let room = resolve_room(&def).expect("valid room");
+        assert!(room.exits.is_empty());
+    }
+
+    #[test]
+    fn test_room_definition_deserialization_without_exits() {
+        // JSON without exits field should deserialize with empty vec (serde default).
+        let json = r#"{
+            "id": "no_exits",
+            "name": "No Exits Room",
+            "width": 1,
+            "height": 1,
+            "tiles": [["."]],
+            "spawnPoints": [{"x": 0, "y": 0}],
+            "entities": []
+        }"#;
+        let def: RoomDefinition = serde_json::from_str(json).expect("deserialize");
+        assert!(def.exits.is_empty());
+    }
+
+    #[test]
+    fn test_room_definition_deserialization_with_exits() {
+        let json = r#"{
+            "id": "with_exits",
+            "name": "Room With Exits",
+            "width": 5,
+            "height": 5,
+            "tiles": [[".", ".", ".", ".", "X"]],
+            "spawnPoints": [{"x": 0, "y": 0}],
+            "entities": [],
+            "exits": [
+                {
+                    "id": "e1",
+                    "position": {"x": 4, "y": 0},
+                    "targetRoomId": "next_room",
+                    "targetSpawnId": "west_spawn",
+                    "label": "Go East",
+                    "exitType": "hub_connection"
+                },
+                {
+                    "id": "e2",
+                    "position": {"x": 2, "y": 4},
+                    "targetRoomId": "cave",
+                    "label": "Enter Cave",
+                    "exitType": "spoke_entrance"
+                }
+            ]
+        }"#;
+        let def: RoomDefinition = serde_json::from_str(json).expect("deserialize");
+        assert_eq!(def.exits.len(), 2);
+        assert_eq!(def.exits[0].id, "e1");
+        assert_eq!(def.exits[0].exit_type, ExitType::HubConnection);
+        assert_eq!(def.exits[0].target_spawn_id.as_deref(), Some("west_spawn"));
+        assert_eq!(def.exits[1].id, "e2");
+        assert_eq!(def.exits[1].exit_type, ExitType::SpokeEntrance);
+        assert!(def.exits[1].target_spawn_id.is_none());
     }
 }

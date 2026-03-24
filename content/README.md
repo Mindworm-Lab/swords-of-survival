@@ -37,6 +37,22 @@ content/
 | `+` | door | yes | `+` |
 | `~` | water | no | `~` |
 | `=` | lava | no | `=` |
+| `,` | grass | yes | `,` |
+| `:` | dirt | yes | `:` |
+| `_` | sand | yes | `_` |
+| `o` | stone | no | `o` |
+| `b` | bridge | yes | `=` |
+| `<` | stairs_up | yes | `<` |
+| `>` | stairs_down | yes | `>` |
+| `T` | tree | no | `T` |
+| `t` | bush | no | `t` |
+| `%` | road | yes | `%` |
+| `O` | cobblestone | yes | `O` |
+| `;` | gravel | yes | `;` |
+| `s` | swamp | yes | `s` |
+| `i` | ice | yes | `i` |
+| `*` | snow | yes | `*` |
+| `X` | exit_portal | yes | `X` |
 
 ### Entities (`entities/*.json`)
 
@@ -82,5 +98,11 @@ If `spaceType` is omitted, the server defaults to `"spoke"` for backward compati
 | File | ID | Space Type | Size | Description |
 |------|----|------------|------|-------------|
 | `rooms/starter_room.json` | `starter_room` | spoke | 20×15 | A dimly lit stone hall. The default spoke room. |
-| `rooms/hub_town.json` | `hub_town` | hub | 30×20 | A bustling crossroads with water features and multiple exits. |
+| `rooms/towne_square.json` | `towne_square` | hub | 60×45 | The beating heart of the realm. Central hub with marketplace, fountain, and roads to all regions. |
+| `rooms/harbor_district.json` | `harbor_district` | hub | 55×40 | Eastern port district with docks, warehouses, and sandy shores. |
+| `rooms/northern_forest.json` | `northern_forest` | hub | 50×50 | Dense woodland with winding dirt paths, clearings, and a stream. |
+| `rooms/eastern_quarry.json` | `eastern_quarry` | hub | 45×40 | A vast stone quarry with gravel paths, mine shafts, and cliff faces. |
+| `rooms/southern_farmlands.json` | `southern_farmlands` | hub | 55×35 | Rolling fields, fenced pastures, barns, and farmsteads. |
+| `rooms/western_swamplands.json` | `western_swamplands` | hub | 50×45 | Murky wetlands with dead trees, swamp pools, and treacherous paths. |
+| `rooms/mountain_pass.json` | `mountain_pass` | hub | 40×50 | A high mountain trail through snow, ice, and exposed stone. |
 | `rooms/dungeon_entrance.json` | `dungeon_entrance` | spoke | 15×12 | A narrow dungeon passage with tight corridors and entity spawns. |

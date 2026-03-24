@@ -35,7 +35,7 @@ export function LobbyScreen({ connection }: LobbyScreenProps) {
     setError(null);
     connection.send({
       type: "create_session",
-      payload: { username: trimmed },
+      payload: { username: trimmed, roomId: "towne_square" },
     });
   }
 
@@ -112,7 +112,7 @@ export function LobbyScreen({ connection }: LobbyScreenProps) {
           onClick={handleCreateSession}
           disabled={!canAct}
         >
-          Create New Session
+          Enter World
         </button>
 
         {/* Join session */}

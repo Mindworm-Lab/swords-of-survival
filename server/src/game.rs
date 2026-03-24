@@ -225,6 +225,7 @@ mod tests {
             ],
             spawn_points: vec![Position { x: 1, y: 1 }, Position { x: 3, y: 1 }],
             entities: vec![],
+            exits: vec![],
         }
     }
 

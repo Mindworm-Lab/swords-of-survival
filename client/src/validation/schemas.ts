@@ -28,8 +28,30 @@ export const PositionSchema = z.object({
   y: z.number(),
 });
 
-/** Tile terrain types. */
-export const TileTypeSchema = z.enum(["wall", "floor", "door", "water", "lava"]);
+/** Tile terrain types — must match TILE_TYPES in protocol/src/types.ts. */
+export const TileTypeSchema = z.enum([
+  "wall",
+  "floor",
+  "door",
+  "water",
+  "lava",
+  "grass",
+  "dirt",
+  "sand",
+  "stone",
+  "bridge",
+  "stairs_up",
+  "stairs_down",
+  "tree",
+  "bush",
+  "road",
+  "cobblestone",
+  "gravel",
+  "swamp",
+  "ice",
+  "snow",
+  "exit_portal",
+]);
 
 /** A single tile in the room grid. */
 export const TileSchema = z.object({
@@ -37,6 +59,7 @@ export const TileSchema = z.object({
   symbol: z.string(),
   walkable: z.boolean(),
   properties: z.record(z.string(), z.unknown()).optional(),
+  elevation: z.number().optional(),
 });
 
 /** Space types in the hub-and-spoke model. */
@@ -63,6 +86,21 @@ export const EntitySchema = z.object({
   properties: z.record(z.string(), z.unknown()),
 });
 
+// ─── Room Exits ──────────────────────────────────────────────────────────────
+
+/** Exit types in the hub-and-spoke model. */
+export const ExitTypeSchema = z.enum(["hub_connection", "spoke_entrance"]);
+
+/** An exit point in a room that connects to another room or spoke. */
+export const RoomExitSchema = z.object({
+  id: z.string(),
+  position: PositionSchema,
+  targetRoomId: z.string(),
+  targetSpawnId: z.string().optional(),
+  label: z.string(),
+  exitType: ExitTypeSchema,
+});
+
 // ─── Room & Game State ───────────────────────────────────────────────────────
 
 /** A room in the game world. */
@@ -71,6 +109,7 @@ export const RoomSchema = z.object({
   width: z.number(),
   height: z.number(),
   tiles: z.array(z.array(TileSchema)),
+  exits: z.array(RoomExitSchema).optional(),
 });
 
 /** Complete game state snapshot. */

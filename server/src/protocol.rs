@@ -34,6 +34,25 @@ pub enum TileType {
     Door,
     Water,
     Lava,
+    Grass,
+    Dirt,
+    Sand,
+    Stone,
+    Bridge,
+    #[serde(rename = "stairs_up")]
+    StairsUp,
+    #[serde(rename = "stairs_down")]
+    StairsDown,
+    Tree,
+    Bush,
+    Road,
+    Cobblestone,
+    Gravel,
+    Swamp,
+    Ice,
+    Snow,
+    #[serde(rename = "exit_portal")]
+    ExitPortal,
 }
 
 /// A single tile in the room grid.
@@ -43,6 +62,8 @@ pub struct Tile {
     pub tile_type: TileType,
     pub symbol: String,
     pub walkable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevation: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub properties: Option<HashMap<String, serde_json::Value>>,
 }
@@ -84,6 +105,9 @@ pub struct Room {
     pub height: u32,
     /// 2D grid of tiles, indexed as tiles[y][x]. Row-major order.
     pub tiles: Vec<Vec<Tile>>,
+    /// Exits connecting this room to other rooms.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exits: Vec<RoomExit>,
 }
 
 /// Complete game state snapshot.
@@ -119,6 +143,32 @@ pub struct SessionInfo {
 pub enum SpaceType {
     Hub,
     Spoke,
+}
+
+/// Exit types for room connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExitType {
+    HubConnection,
+    SpokeEntrance,
+}
+
+/// An exit/connection point in a room that leads to another room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomExit {
+    pub id: String,
+    /// Position of the exit tile in the room grid.
+    pub position: Position,
+    /// The target room ID this exit leads to.
+    pub target_room_id: String,
+    /// Optional spawn point ID in the target room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_spawn_id: Option<String>,
+    /// Human-readable label for the exit (e.g., "To Harbor District").
+    pub label: String,
+    /// Whether this connects hub-to-hub or hub-to-spoke.
+    pub exit_type: ExitType,
 }
 
 /// Payload sent when a player enters a space.
@@ -397,6 +447,7 @@ mod tests {
             tile_type: TileType::Wall,
             symbol: "#".to_string(),
             walkable: false,
+            elevation: None,
             properties: None,
         };
         let json = serde_json::to_value(&tile).expect("serialize");
@@ -404,6 +455,67 @@ mod tests {
         assert_eq!(json["symbol"], "#");
         assert_eq!(json["walkable"], false);
         assert!(json.get("properties").is_none());
+    }
+
+    // ─── New Tile Type Serialization Tests ────────────────────────────────
+
+    #[test]
+    fn test_tile_type_single_word_serialization() {
+        // Single-word variants use rename_all = "lowercase" automatically.
+        let cases: Vec<(TileType, &str)> = vec![
+            (TileType::Grass, "grass"),
+            (TileType::Dirt, "dirt"),
+            (TileType::Sand, "sand"),
+            (TileType::Stone, "stone"),
+            (TileType::Bridge, "bridge"),
+            (TileType::Tree, "tree"),
+            (TileType::Bush, "bush"),
+            (TileType::Road, "road"),
+            (TileType::Cobblestone, "cobblestone"),
+            (TileType::Gravel, "gravel"),
+            (TileType::Swamp, "swamp"),
+            (TileType::Ice, "ice"),
+            (TileType::Snow, "snow"),
+        ];
+        for (variant, expected) in cases {
+            let json = serde_json::to_value(variant).expect("serialize");
+            assert_eq!(json, expected, "TileType::{variant:?} should serialize to {expected}");
+        }
+    }
+
+    #[test]
+    fn test_tile_type_multi_word_serialization() {
+        // Multi-word variants need explicit #[serde(rename = "...")] to get snake_case.
+        assert_eq!(serde_json::to_value(TileType::StairsUp).unwrap(), "stairs_up");
+        assert_eq!(serde_json::to_value(TileType::StairsDown).unwrap(), "stairs_down");
+        assert_eq!(serde_json::to_value(TileType::ExitPortal).unwrap(), "exit_portal");
+    }
+
+    #[test]
+    fn test_tile_type_multi_word_deserialization() {
+        let stairs_up: TileType = serde_json::from_str(r#""stairs_up""#).unwrap();
+        assert_eq!(stairs_up, TileType::StairsUp);
+        let stairs_down: TileType = serde_json::from_str(r#""stairs_down""#).unwrap();
+        assert_eq!(stairs_down, TileType::StairsDown);
+        let exit_portal: TileType = serde_json::from_str(r#""exit_portal""#).unwrap();
+        assert_eq!(exit_portal, TileType::ExitPortal);
+    }
+
+    #[test]
+    fn test_tile_type_roundtrip_all_variants() {
+        let all = vec![
+            TileType::Wall, TileType::Floor, TileType::Door, TileType::Water,
+            TileType::Lava, TileType::Grass, TileType::Dirt, TileType::Sand,
+            TileType::Stone, TileType::Bridge, TileType::StairsUp, TileType::StairsDown,
+            TileType::Tree, TileType::Bush, TileType::Road, TileType::Cobblestone,
+            TileType::Gravel, TileType::Swamp, TileType::Ice, TileType::Snow,
+            TileType::ExitPortal,
+        ];
+        for variant in all {
+            let json_str = serde_json::to_string(&variant).expect("serialize");
+            let deserialized: TileType = serde_json::from_str(&json_str).expect("deserialize");
+            assert_eq!(variant, deserialized, "roundtrip failed for {variant:?}");
+        }
     }
 
     #[test]
@@ -432,15 +544,18 @@ mod tests {
                         tile_type: TileType::Floor,
                         symbol: ".".to_string(),
                         walkable: true,
+                        elevation: None,
                         properties: None,
                     },
                     Tile {
                         tile_type: TileType::Wall,
                         symbol: "#".to_string(),
                         walkable: false,
+                        elevation: None,
                         properties: None,
                     },
                 ]],
+                exits: vec![],
             },
             players: HashMap::new(),
             entities: HashMap::new(),
@@ -608,5 +723,116 @@ mod tests {
         let json_str = serde_json::to_string(&original).expect("serialize");
         let deserialized: ClientMessage = serde_json::from_str(&json_str).expect("deserialize");
         assert_eq!(original, deserialized);
+    }
+
+    #[test]
+    fn test_exit_type_serialization() {
+        assert_eq!(serde_json::to_value(ExitType::HubConnection).unwrap(), "hub_connection");
+        assert_eq!(serde_json::to_value(ExitType::SpokeEntrance).unwrap(), "spoke_entrance");
+    }
+
+    #[test]
+    fn test_exit_type_deserialization() {
+        let hub: ExitType = serde_json::from_str(r#""hub_connection""#).unwrap();
+        let spoke: ExitType = serde_json::from_str(r#""spoke_entrance""#).unwrap();
+        assert_eq!(hub, ExitType::HubConnection);
+        assert_eq!(spoke, ExitType::SpokeEntrance);
+    }
+
+    #[test]
+    fn test_room_exit_serialization() {
+        let exit = RoomExit {
+            id: "exit-1".to_string(),
+            position: Position { x: 5, y: 0 },
+            target_room_id: "harbor_district".to_string(),
+            target_spawn_id: Some("south_gate".to_string()),
+            label: "To Harbor District".to_string(),
+            exit_type: ExitType::HubConnection,
+        };
+        let json = serde_json::to_value(&exit).expect("serialize");
+        assert_eq!(json["id"], "exit-1");
+        assert_eq!(json["position"]["x"], 5);
+        assert_eq!(json["position"]["y"], 0);
+        assert_eq!(json["targetRoomId"], "harbor_district");
+        assert_eq!(json["targetSpawnId"], "south_gate");
+        assert_eq!(json["label"], "To Harbor District");
+        assert_eq!(json["exitType"], "hub_connection");
+    }
+
+    #[test]
+    fn test_room_exit_without_target_spawn_id() {
+        let exit = RoomExit {
+            id: "exit-2".to_string(),
+            position: Position { x: 10, y: 14 },
+            target_room_id: "dungeon_01".to_string(),
+            target_spawn_id: None,
+            label: "Enter Dungeon".to_string(),
+            exit_type: ExitType::SpokeEntrance,
+        };
+        let json = serde_json::to_value(&exit).expect("serialize");
+        assert!(json.get("targetSpawnId").is_none());
+        assert_eq!(json["exitType"], "spoke_entrance");
+    }
+
+    #[test]
+    fn test_roundtrip_room_exit() {
+        let original = RoomExit {
+            id: "exit-3".to_string(),
+            position: Position { x: 0, y: 7 },
+            target_room_id: "market_square".to_string(),
+            target_spawn_id: Some("east_entry".to_string()),
+            label: "To Market Square".to_string(),
+            exit_type: ExitType::HubConnection,
+        };
+        let json_str = serde_json::to_string(&original).expect("serialize");
+        let deserialized: RoomExit = serde_json::from_str(&json_str).expect("deserialize");
+        assert_eq!(original, deserialized);
+    }
+
+    #[test]
+    fn test_room_with_exits_serialization() {
+        let room = Room {
+            id: "hub_town".to_string(),
+            width: 20,
+            height: 15,
+            tiles: vec![vec![Tile {
+                tile_type: TileType::Floor,
+                symbol: ".".to_string(),
+                walkable: true,
+                elevation: None,
+                properties: None,
+            }]],
+            exits: vec![RoomExit {
+                id: "exit-1".to_string(),
+                position: Position { x: 19, y: 7 },
+                target_room_id: "harbor".to_string(),
+                target_spawn_id: None,
+                label: "To Harbor".to_string(),
+                exit_type: ExitType::HubConnection,
+            }],
+        };
+        let json = serde_json::to_value(&room).expect("serialize");
+        assert_eq!(json["exits"][0]["id"], "exit-1");
+        assert_eq!(json["exits"][0]["targetRoomId"], "harbor");
+        assert_eq!(json["exits"][0]["exitType"], "hub_connection");
+    }
+
+    #[test]
+    fn test_room_without_exits_serialization() {
+        let room = Room {
+            id: "simple".to_string(),
+            width: 1,
+            height: 1,
+            tiles: vec![vec![Tile {
+                tile_type: TileType::Floor,
+                symbol: ".".to_string(),
+                walkable: true,
+                elevation: None,
+                properties: None,
+            }]],
+            exits: vec![],
+        };
+        let json = serde_json::to_value(&room).expect("serialize");
+        assert!(json.get("exits").is_none());
     }
 }

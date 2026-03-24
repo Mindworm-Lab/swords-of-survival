@@ -28,6 +28,8 @@ export type {
   // Space model
   SpaceType,
   SpaceInfo,
+  ExitType,
+  RoomExit,
 
   // Client messages (union + individual)
   ClientMessage,
@@ -60,6 +62,7 @@ export {
   DIRECTIONS,
   TILE_TYPES,
   SPACE_TYPES,
+  EXIT_TYPES,
 
   // Type guards
   isClientMessage,

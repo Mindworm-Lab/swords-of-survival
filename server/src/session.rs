@@ -31,6 +31,9 @@ pub struct SessionResponse {
     pub to_sender: Vec<ServerMessage>,
     /// Messages to broadcast to all OTHER players in the session.
     pub to_others: Vec<(String, ServerMessage)>,
+    /// If a space transition was triggered (e.g. stepping on an exit),
+    /// this contains the new space ID so the caller can update tracking.
+    pub new_space_id: Option<String>,
 }
 
 impl SessionResponse {
@@ -41,6 +44,7 @@ impl SessionResponse {
                 message: message.to_string(),
             })],
             to_others: vec![],
+            new_space_id: None,
         }
     }
 
@@ -48,6 +52,7 @@ impl SessionResponse {
         Self {
             to_sender: vec![msg],
             to_others: vec![],
+            new_space_id: None,
         }
     }
 }
@@ -57,6 +62,7 @@ impl From<SpaceResponse> for SessionResponse {
         SessionResponse {
             to_sender: resp.to_sender,
             to_others: resp.to_others,
+            new_space_id: resp.new_space_id,
         }
     }
 }
@@ -174,6 +180,7 @@ impl SessionManager {
         SessionResponse {
             to_sender: result.to_sender,
             to_others,
+            new_space_id: None,
         }
     }
 
@@ -217,6 +224,7 @@ mod tests {
             ],
             spawn_points: vec![Position { x: 1, y: 1 }, Position { x: 3, y: 1 }],
             entities: vec![],
+            exits: vec![],
         }
     }
 
@@ -403,12 +411,18 @@ mod tests {
     fn test_enter_hub() {
         let mut mgr = SessionManager::new(test_room_def());
         let resp = mgr.enter_hub("p1", "Alice");
-        assert_eq!(resp.to_sender.len(), 1);
+        assert_eq!(resp.to_sender.len(), 2);
         match &resp.to_sender[0] {
             ServerMessage::SpaceEntered(payload) => {
                 assert_eq!(payload.player_id, "p1");
             }
             other => panic!("Expected SpaceEntered, got {other:?}"),
+        }
+        match &resp.to_sender[1] {
+            ServerMessage::StateUpdate(state) => {
+                assert!(state.players.contains_key("p1"), "Player should be in state");
+            }
+            other => panic!("Expected StateUpdate, got {other:?}"),
         }
     }
 

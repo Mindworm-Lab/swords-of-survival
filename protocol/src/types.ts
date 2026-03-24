@@ -25,13 +25,35 @@ export interface Position {
 }
 
 /** Tile terrain types. Each maps to a canonical display symbol. */
-export type TileType = "wall" | "floor" | "door" | "water" | "lava";
+export type TileType =
+  | "wall"
+  | "floor"
+  | "door"
+  | "water"
+  | "lava"
+  | "grass"
+  | "dirt"
+  | "sand"
+  | "stone"
+  | "bridge"
+  | "stairs_up"
+  | "stairs_down"
+  | "tree"
+  | "bush"
+  | "road"
+  | "cobblestone"
+  | "gravel"
+  | "swamp"
+  | "ice"
+  | "snow"
+  | "exit_portal";
 
 /** A single tile in the room grid. */
 export interface Tile {
   readonly tileType: TileType;
   readonly symbol: string;
   readonly walkable: boolean;
+  readonly elevation?: number | undefined;
   readonly properties?: Record<string, unknown>;
 }
 
@@ -67,6 +89,8 @@ export interface Room {
   readonly height: number;
   /** 2D grid of tiles, indexed as tiles[y][x]. Row-major order. */
   readonly tiles: ReadonlyArray<ReadonlyArray<Tile>>;
+  /** Exit connections to other rooms. */
+  readonly exits?: ReadonlyArray<RoomExit> | undefined;
 }
 
 /**
@@ -98,6 +122,27 @@ export interface SessionInfo {
 
 /** Space types in the hub-and-spoke model. */
 export type SpaceType = "hub" | "spoke";
+
+/** Exit types for room connections. */
+export type ExitType = "hub_connection" | "spoke_entrance";
+
+/** All valid exit types. */
+export const EXIT_TYPES = ["hub_connection", "spoke_entrance"] as const;
+
+/** An exit/connection point in a room that leads to another room. */
+export interface RoomExit {
+  readonly id: string;
+  /** Position of the exit tile in the room grid. */
+  readonly position: Position;
+  /** The target room ID this exit leads to. */
+  readonly targetRoomId: string;
+  /** Optional spawn point ID in the target room. */
+  readonly targetSpawnId?: string | undefined;
+  /** Human-readable label for the exit (e.g., "To Harbor District"). */
+  readonly label: string;
+  /** Whether this connects hub-to-hub or hub-to-spoke. */
+  readonly exitType: ExitType;
+}
 
 /** Summary information about a space. */
 export interface SpaceInfo {
@@ -295,7 +340,29 @@ export const SERVER_MESSAGE_TYPES = [
 export const DIRECTIONS = ["up", "down", "left", "right"] as const;
 
 /** All valid tile types. */
-export const TILE_TYPES = ["wall", "floor", "door", "water", "lava"] as const;
+export const TILE_TYPES = [
+  "wall",
+  "floor",
+  "door",
+  "water",
+  "lava",
+  "grass",
+  "dirt",
+  "sand",
+  "stone",
+  "bridge",
+  "stairs_up",
+  "stairs_down",
+  "tree",
+  "bush",
+  "road",
+  "cobblestone",
+  "gravel",
+  "swamp",
+  "ice",
+  "snow",
+  "exit_portal",
+] as const;
 
 /** All valid space types. */
 export const SPACE_TYPES = ["hub", "spoke"] as const;

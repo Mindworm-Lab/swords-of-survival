@@ -261,6 +261,17 @@ fn handle_text_message(
                         payload.direction,
                     );
 
+                    // If an exit transition was triggered, update session tracking.
+                    if let Some(ref new_space) = resp.new_space_id {
+                        if let Some(conn) = state.connections.get_mut(player_id) {
+                            conn.session_id = Some(new_space.clone());
+                        }
+                        if let Some(identity) = state.player_registry.get_mut(player_id) {
+                            identity.session_id = Some(new_space.clone());
+                            identity.current_space_id = Some(new_space.clone());
+                        }
+                    }
+
                     for (target_id, msg) in &resp.to_others {
                         info!("Would notify {target_id}: {msg:?}");
                     }
@@ -515,6 +526,7 @@ mod tests {
                 protocol::Position { x: 3, y: 1 },
             ],
             entities: vec![],
+            exits: vec![],
         };
         web::Data::new(Mutex::new(AppState {
             session_manager: SessionManager::new(room_def),

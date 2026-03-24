@@ -108,6 +108,7 @@ Integer tile coordinates. Origin `(0, 0)` is top-left. `x` increases rightward, 
   tileType: TileType,
   symbol: string (1 char),
   walkable: boolean,
+  elevation?: number,
   properties?: object
 }
 ```

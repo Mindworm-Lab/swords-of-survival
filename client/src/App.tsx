@@ -8,7 +8,6 @@
  *   WebSocket → Zod validation (connection.ts) → messageHandler → Zustand store
  *
  * React components read state via useGameStore selectors.
- * The PixiJS SceneRuntime subscribes to the vanilla store directly.
  */
 
 import { useEffect, useMemo } from "react";
@@ -17,7 +16,7 @@ import { createConnection } from "./network/connection.ts";
 import { handleServerMessage } from "./network/messageHandler.ts";
 import { gameStore, useGameStore } from "./stores/gameStore.ts";
 import { LobbyScreen } from "./lobby/LobbyScreen.tsx";
-import { GameViewPixi } from "./game/GameViewPixi.tsx";
+import { GameView } from "./game/GameView.tsx";
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
@@ -33,7 +32,7 @@ export default function App() {
     const unsubMessage = connection.onMessage(handleServerMessage);
 
     // Sync connection status changes to the store so all consumers
-    // (LobbyScreen, GameViewPixi HUD) can read from one source of truth.
+    // (LobbyScreen, GameView HUD) can read from one source of truth.
     const unsubStatus = connection.onStatusChange((state) => {
       gameStore.getState().setConnectionState(
         state.status,
@@ -56,9 +55,20 @@ export default function App() {
 
   // Screen routing: if sessionInfo exists, we're in a game session.
   const sessionInfo = useGameStore((s) => s.sessionInfo);
+  const connectionState = useGameStore((s) => s.connectionState);
+  const gameState = useGameStore((s) => s.gameState);
+  const currentPlayerId = useGameStore((s) => s.currentPlayerId);
 
   if (sessionInfo !== null) {
-    return <GameViewPixi connection={connection} />;
+    return (
+      <GameView
+        connection={connection}
+        connectionState={connectionState}
+        gameState={gameState}
+        sessionInfo={sessionInfo}
+        playerId={currentPlayerId}
+      />
+    );
   }
 
   return <LobbyScreen connection={connection} />;

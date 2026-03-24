@@ -6,13 +6,142 @@
  * input handler can capture movement keys.
  */
 
-import { useEffect, useRef, useCallback } from "react";
-import type { GameState, SessionInfo, Direction } from "@swords-of-survival/protocol";
+import { useEffect, useRef, useCallback, useState } from "react";
+import type { GameState, SessionInfo, Direction, TileType } from "@swords-of-survival/protocol";
 import type { Connection, ConnectionState } from "../network/connection.ts";
-import { createRenderer } from "./renderer.ts";
+import { createRenderer, TILE_COLORS } from "./renderer.ts";
 import { createInputHandler } from "./input.ts";
 import type { GameRenderer } from "./renderer.ts";
 import type { InputHandler } from "./input.ts";
+import { renderAtlas } from "./worldMap.ts";
+
+// ─── Minimap Constants ───────────────────────────────────────────────────────
+
+const MINIMAP_SIZE = 150;
+
+/** Default viewport dimensions (must match renderer DEFAULT_CONFIG). */
+const VIEWPORT_WIDTH = 40;
+const VIEWPORT_HEIGHT = 30;
+
+/**
+ * Render the minimap — a scaled-down overview of the entire room.
+ *
+ * Draws terrain, exit portals, entities, other players, the current player,
+ * and a viewport rectangle showing what the main canvas is displaying.
+ */
+function renderMinimap(
+  canvas: HTMLCanvasElement,
+  state: GameState,
+  currentPlayerId: string | null,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) return;
+
+  const { room } = state;
+  const mapW = MINIMAP_SIZE;
+  const mapH = MINIMAP_SIZE;
+
+  // Scale to fit the room within the minimap, preserving aspect ratio
+  const scaleX = mapW / room.width;
+  const scaleY = mapH / room.height;
+  const scale = Math.min(scaleX, scaleY);
+
+  // Center the room if aspect ratios differ
+  const offsetX = (mapW - room.width * scale) / 2;
+  const offsetY = (mapH - room.height * scale) / 2;
+
+  // Clear with dark background
+  ctx.fillStyle = "rgba(13, 13, 26, 0.85)";
+  ctx.fillRect(0, 0, mapW, mapH);
+
+  // Draw tiles
+  const tileSize = Math.max(scale, 1);
+  for (let y = 0; y < room.height; y++) {
+    const row = room.tiles[y];
+    if (row === undefined) continue;
+    for (let x = 0; x < room.width; x++) {
+      const tile = row[x];
+      if (tile === undefined) continue;
+      ctx.fillStyle = TILE_COLORS[tile.tileType as TileType] ?? "#2a2a3a";
+      ctx.fillRect(
+        offsetX + x * scale,
+        offsetY + y * scale,
+        tileSize,
+        tileSize,
+      );
+    }
+  }
+
+  // Draw exit portals (highlighted)
+  if (room.exits !== undefined) {
+    ctx.fillStyle = "#c060ff";
+    const exitSize = Math.max(scale * 2, 2);
+    for (const exit of room.exits) {
+      ctx.fillRect(
+        offsetX + exit.position.x * scale - 0.5,
+        offsetY + exit.position.y * scale - 0.5,
+        exitSize,
+        exitSize,
+      );
+    }
+  }
+
+  // Draw entities
+  ctx.fillStyle = "#e06060";
+  const entitySize = Math.max(scale * 1.5, 2);
+  for (const entity of Object.values(state.entities)) {
+    ctx.fillRect(
+      offsetX + entity.position.x * scale,
+      offsetY + entity.position.y * scale,
+      entitySize,
+      entitySize,
+    );
+  }
+
+  // Draw other players (gold)
+  const playerDotSize = Math.max(scale * 2, 3);
+  for (const player of Object.values(state.players)) {
+    if (player.id === currentPlayerId) continue;
+    ctx.fillStyle = "#ffd700";
+    ctx.fillRect(
+      offsetX + player.position.x * scale - 0.5,
+      offsetY + player.position.y * scale - 0.5,
+      playerDotSize,
+      playerDotSize,
+    );
+  }
+
+  // Draw current player on top (bright green)
+  if (currentPlayerId !== null) {
+    const current = state.players[currentPlayerId];
+    if (current !== undefined) {
+      ctx.fillStyle = "#00ff88";
+      ctx.fillRect(
+        offsetX + current.position.x * scale - 0.5,
+        offsetY + current.position.y * scale - 0.5,
+        playerDotSize,
+        playerDotSize,
+      );
+
+      // Draw viewport rectangle
+      const vpW = Math.min(VIEWPORT_WIDTH, room.width);
+      const vpH = Math.min(VIEWPORT_HEIGHT, room.height);
+      let camX = current.position.x - Math.floor(vpW / 2);
+      let camY = current.position.y - Math.floor(vpH / 2);
+      camX = Math.max(0, Math.min(camX, room.width - vpW));
+      camY = Math.max(0, Math.min(camY, room.height - vpH));
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(
+        offsetX + camX * scale,
+        offsetY + camY * scale,
+        vpW * scale,
+        vpH * scale,
+      );
+    }
+  }
+}
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -34,8 +163,12 @@ export function GameView({
   playerId,
 }: GameViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+  const atlasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<GameRenderer | null>(null);
   const inputRef = useRef<InputHandler | null>(null);
+  const prevRoomIdRef = useRef<string>("");
+  const [showAtlas, setShowAtlas] = useState(false);
 
   // Stable move callback that always reads the latest connection
   const handleMove = useCallback(
@@ -72,9 +205,48 @@ export function GameView({
     const renderer = rendererRef.current;
     if (renderer === null || gameState === null) return;
 
+    // Detect room transitions and show banner
+    if (gameState.room.id !== prevRoomIdRef.current) {
+      renderer.showRoomBanner(gameState.room.id);
+      prevRoomIdRef.current = gameState.room.id;
+    }
+
     renderer.resize(gameState.room.width, gameState.room.height);
     renderer.render(gameState, playerId);
+
+    // Render the minimap
+    const minimapCanvas = minimapRef.current;
+    if (minimapCanvas !== null) {
+      renderMinimap(minimapCanvas, gameState, playerId);
+    }
   }, [gameState, playerId]);
+
+  // Toggle atlas overlay on M / Escape keys
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent): void {
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        setShowAtlas((prev) => !prev);
+      }
+      if (e.key === "Escape" && showAtlas) {
+        e.preventDefault();
+        setShowAtlas(false);
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showAtlas]);
+
+  // Render atlas canvas when overlay is visible or game state changes
+  useEffect(() => {
+    if (!showAtlas) return;
+    const atlas = atlasRef.current;
+    if (atlas === null) return;
+    const ctx = atlas.getContext("2d");
+    if (ctx === null) return;
+    const currentRoomId = gameState?.room.id ?? "";
+    renderAtlas(ctx, atlas.width, atlas.height, currentRoomId);
+  }, [showAtlas, gameState]);
 
   const playerCount = gameState !== null
     ? Object.keys(gameState.players).length
@@ -85,8 +257,12 @@ export function GameView({
       {/* HUD overlay */}
       <div style={styles.hud}>
         <div style={styles.hudLeft}>
-          <span style={styles.hudLabel}>Session:</span>
-          <span style={styles.hudValue}>{sessionInfo.sessionId}</span>
+          <span style={styles.hudLabel}>Room:</span>
+          <span style={styles.hudValue}>
+            {gameState !== null
+              ? gameState.room.id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+              : sessionInfo.roomId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+          </span>
         </div>
         <div style={styles.hudCenter}>
           <span
@@ -118,6 +294,13 @@ export function GameView({
           tabIndex={0}
           aria-label="Game viewport"
         />
+        <canvas
+          ref={minimapRef}
+          style={styles.minimap}
+          width={MINIMAP_SIZE}
+          height={MINIMAP_SIZE}
+          aria-label="Minimap"
+        />
         {gameState === null && (
           <div style={styles.overlay}>
             <p style={styles.overlayText}>Waiting for game state...</p>
@@ -146,9 +329,22 @@ export function GameView({
         </div>
       )}
 
+      {/* Atlas overlay */}
+      {showAtlas && (
+        <div style={styles.atlasOverlay}>
+          <canvas
+            ref={atlasRef}
+            style={styles.atlasCanvas}
+            width={800}
+            height={600}
+            aria-label="Overworld Atlas"
+          />
+        </div>
+      )}
+
       {/* Controls hint */}
       <div style={styles.controlsHint}>
-        <span>Move: WASD / Arrow Keys</span>
+        <span>Move: WASD / Arrow Keys | Atlas: M</span>
       </div>
     </div>
   );
@@ -262,9 +458,31 @@ const styles = {
   healthBar: {
     color: "#ff6666",
   },
+  minimap: {
+    position: "absolute" as const,
+    top: "8px",
+    right: "8px",
+    border: "1px solid #4a4a5e",
+    borderRadius: "4px",
+    pointerEvents: "none" as const,
+    zIndex: 10,
+  },
   controlsHint: {
     fontSize: "12px",
     color: "#555577",
     padding: "4px 0",
+  },
+  atlasOverlay: {
+    position: "fixed" as const,
+    inset: 0,
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(0, 0, 0, 0.85)",
+    zIndex: 100,
+  },
+  atlasCanvas: {
+    border: "1px solid #4a4a6e",
+    borderRadius: "8px",
   },
 } as const;
